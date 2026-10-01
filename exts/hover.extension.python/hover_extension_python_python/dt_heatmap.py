@@ -52,7 +52,8 @@ DATA_FILE = default_data_file()  # <repo>/data/dt_data.json
 HEATMAP_MODE = "usd"          # "usd": heat floor + customer discs inside the 3D scene, hidden behind walls (default)
                               # "overlay": drawn on top of the viewport picture (always visible)
 GLOW = 150.0                  # in-scene mode: emissive intensity of heat + customers (0 = lit only by the scene)
-GLOW_MAX = 1000.0             # range of the Glow slider in Store Insights
+GLOW_MAX = 1000.0             # range of the Glow slider in Store Insights (heatmap only)
+CUSTOMER_GLOW = 0.0           # customers: no glow and a matte surface, so they keep their dark colour in any light
 SIM_SPEED = 1.0               # simulated seconds per real second (1 = real time, customers walk at real pace)
 PREWARM_S = 3600              # simulate this many seconds at start so the heatmap is filled immediately
 PREWARM_CHUNK_S = 30          # ... spread over frames (this many simulated seconds per frame) - no UI freeze
@@ -95,7 +96,7 @@ def _rgba(hex_rgb, alpha=255):
 C_BG = _rgba("#15181C", 235)
 C_TEXT = _rgba("#E8ECF1")
 C_MUTED = _rgba("#8A94A3")
-CUSTOMER_HEX = {"cart": "#0B2E8A", "basket": "#4A1580"}   # dark navy (cart) / dark purple (basket)
+CUSTOMER_HEX = {"cart": "#061A4D", "basket": "#2A0748"}   # very dark navy (cart) / very dark purple (basket)
 C_CUSTOMER = {k: _rgba(v) for k, v in CUSTOMER_HEX.items()}
 C_WHITE = _rgba("#FFFFFF")
 RGB_CUSTOMER = {k: tuple(int(v[i:i + 2], 16) / 255.0 for i in (1, 3, 5)) for k, v in CUSTOMER_HEX.items()}  # 0..1
@@ -524,9 +525,11 @@ class DTHeatmap:
             for key, rgb in list(RGB_CUSTOMER.items()) + [("notch", (1.0, 1.0, 1.0))]:
                 looks[key] = self._omnipbr(stage, f"{_SESSION_ROOT}/Looks/Customer_{key}", (
                     ("diffuse_color_constant", Sdf.ValueTypeNames.Color3f, Gf.Vec3f(*rgb)),
-                    ("enable_emission", Sdf.ValueTypeNames.Bool, True),
+                    ("reflection_roughness_constant", Sdf.ValueTypeNames.Float, 1.0),   # matte: no shiny
+                    ("specular_level", Sdf.ValueTypeNames.Float, 0.0),                  # highlight washing it out
+                    ("enable_emission", Sdf.ValueTypeNames.Bool, CUSTOMER_GLOW > 0),
                     ("emissive_color", Sdf.ValueTypeNames.Color3f, Gf.Vec3f(*rgb)),
-                    ("emissive_intensity", Sdf.ValueTypeNames.Float, float(self._glow)),
+                    ("emissive_intensity", Sdf.ValueTypeNames.Float, float(CUSTOMER_GLOW)),
                 ))
             for k, c in enumerate(self.sim.customers):
                 path = f"{_SESSION_ROOT}/Customers/C_{k:02d}"
@@ -579,17 +582,16 @@ class DTHeatmap:
                 d["kind"] = c.kind
 
     def _set_glow(self, value):
-        """Glow slider: emissive intensity of every in-scene material (heat + customers)."""
+        """Glow slider: emissive intensity of the in-scene heatmap (customers keep CUSTOMER_GLOW)."""
         self._glow = float(value)
         stage = omni.usd.get_context().get_stage()
         looks = stage.GetPrimAtPath(_SESSION_ROOT + "/Looks") if stage else None
         if not looks:
             return
         with Usd.EditContext(stage, stage.GetSessionLayer()):
-            for mat in looks.GetChildren():
-                attr = stage.GetPrimAtPath(f"{mat.GetPath()}/Shader").GetAttribute("inputs:emissive_intensity")
-                if attr:
-                    attr.Set(self._glow)
+            attr = stage.GetPrimAtPath(f"{_SESSION_ROOT}/Looks/Heat/Shader").GetAttribute("inputs:emissive_intensity")
+            if attr:
+                attr.Set(self._glow)
 
     def _set_usd_visible(self, child, visible):
         stage = omni.usd.get_context().get_stage()
