@@ -95,9 +95,10 @@ def _rgba(hex_rgb, alpha=255):
 C_BG = _rgba("#15181C", 235)
 C_TEXT = _rgba("#E8ECF1")
 C_MUTED = _rgba("#8A94A3")
-C_CUSTOMER = {"cart": _rgba("#2F7BFF"), "basket": _rgba("#A35CFF")}
+CUSTOMER_HEX = {"cart": "#0B2E8A", "basket": "#4A1580"}   # dark navy (cart) / dark purple (basket)
+C_CUSTOMER = {k: _rgba(v) for k, v in CUSTOMER_HEX.items()}
 C_WHITE = _rgba("#FFFFFF")
-RGB_CUSTOMER = {"cart": (0.18, 0.48, 1.0), "basket": (0.64, 0.36, 1.0)}   # same colours as C_CUSTOMER, 0..1
+RGB_CUSTOMER = {k: tuple(int(v[i:i + 2], 16) / 255.0 for i in (1, 3, 5)) for k, v in CUSTOMER_HEX.items()}  # 0..1
 
 
 def _subscribe_update(fn):
