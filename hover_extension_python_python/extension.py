@@ -1,0 +1,142 @@
+# SPDX-FileCopyrightText: Copyright (c) 2022-2025 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""
+hover.extension.python - Digital Twin Info Panels
+
+The info panels start as soon as the extension is loaded (on_startup), so nothing
+has to be opened or run by hand. They keep running across stage open/close
+(the panels core handles that itself) and stop only when the extension is
+disabled / unloaded, or when switched off in the extension window.
+
+The window (menu: hover.extension.python) only holds an on/off switch and shows
+which data file is used.
+"""
+
+import asyncio
+import gc
+
+import carb
+import carb.settings
+import omni.ext
+import omni.kit.actions.core
+import omni.kit.app
+import omni.ui as ui
+from isaacsim.gui.components.element_wrappers import ScrollingWindow
+from isaacsim.gui.components.menu import MenuItemDescription
+from omni.kit.menu.utils import add_menu_items, remove_menu_items
+
+from . import dt_heatmap, dt_info_panels
+from .global_variables import EXTENSION_DESCRIPTION, EXTENSION_TITLE
+from .ui_builder import UIBuilder
+
+
+_SETTINGS_NAMES = ("hover.extension.python",)  # name used in config/extension.toml [settings]
+
+
+def _setting(ext_id: str, key: str, default=None):
+    """Read /exts/<name>/<key>. Checks the real extension name (from its folder, e.g.
+    'hover.extensio.python') and the name written in extension.toml, so a folder rename
+    does not silently drop the settings."""
+    settings = carb.settings.get_settings()
+    for name in (_ext_name(ext_id),) + _SETTINGS_NAMES:
+        value = settings.get(f"/exts/{name}/{key}")
+        if value is not None and value != "":
+            return value
+    return default
+
+
+def _ext_name(ext_id: str) -> str:
+    """'hover.extension.python-1.1.0' -> 'hover.extension.python'."""
+    name, sep, version = ext_id.rpartition("-")
+    return name if sep and version[:1].isdigit() else ext_id
+
+
+class Extension(omni.ext.IExt):
+    def on_startup(self, ext_id: str):
+        self.ext_id = ext_id
+        self._task = None
+
+        # Data file: extension setting (config/extension.toml), else the default in dt_info_panels.py
+        self._data_file = _setting(ext_id, "data_file", dt_info_panels.DATA_FILE)
+
+        # Main functionality starts immediately
+        if _setting(ext_id, "panels_autostart", True):
+            dt_info_panels.start(data_file=self._data_file)
+        if _setting(ext_id, "heatmap_autostart", False):
+            dt_heatmap.start(data_file=self._data_file)
+
+        # Optional window with the on/off switch
+        self.ui_builder = UIBuilder(self._data_file)
+        self._window = ScrollingWindow(
+            title=EXTENSION_TITLE, width=420, height=220, visible=False, dockPreference=ui.DockPreference.LEFT_BOTTOM
+        )
+        self._window.set_visibility_changed_fn(self._on_window)
+
+        action_registry = omni.kit.actions.core.get_action_registry()
+        action_registry.register_action(
+            ext_id,
+            f"CreateUIExtension:{EXTENSION_TITLE}",
+            self._menu_callback,
+            description=f"Show / hide the {EXTENSION_TITLE} window",
+        )
+        self._menu_items = [
+            MenuItemDescription(name=EXTENSION_TITLE, onclick_action=(ext_id, f"CreateUIExtension:{EXTENSION_TITLE}"))
+        ]
+        add_menu_items(self._menu_items, EXTENSION_TITLE)
+        carb.log_warn(f"[{EXTENSION_TITLE}] loaded - {EXTENSION_DESCRIPTION}")
+
+    def on_shutdown(self):
+        remove_menu_items(self._menu_items, EXTENSION_TITLE)
+        omni.kit.actions.core.get_action_registry().deregister_action(
+            self.ext_id, f"CreateUIExtension:{EXTENSION_TITLE}"
+        )
+        if self._task is not None:
+            self._task.cancel()
+            self._task = None
+        self.ui_builder.cleanup()
+        if self._window:
+            self._window.visible = False
+            self._window.destroy()
+            self._window = None
+        dt_heatmap.stop()
+        dt_info_panels.stop()
+        gc.collect()
+
+    # ---------------------------------------------------------------- window
+    def _menu_callback(self):
+        self._window.visible = not self._window.visible
+
+    def _on_window(self, visible):
+        if self._window and self._window.visible:
+            self._build_ui()
+        else:
+            # Closing the window does NOT stop the panels - only its widgets are released.
+            self.ui_builder.cleanup()
+
+    def _build_ui(self):
+        with self._window.frame:
+            with ui.VStack(spacing=5, height=0):
+                self.ui_builder.build_ui()
+
+        async def dock_window():
+            await omni.kit.app.get_app().next_update_async()
+            viewport = ui.Workspace.get_window("Viewport")
+            window = ui.Workspace.get_window(EXTENSION_TITLE)
+            if viewport and window:
+                window.dock_in(viewport, ui.DockPosition.LEFT, 0.25)
+            await omni.kit.app.get_app().next_update_async()
+
+        self._task = asyncio.ensure_future(dock_window())

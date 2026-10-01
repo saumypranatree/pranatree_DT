@@ -1,0 +1,33 @@
+[package]
+version = "1.2.0"
+category = "Simulation"
+title = "hover.extension.python"
+description = "Digital twin info panels: hover or select shelves, refrigerators, vending machine and lights to see their data"
+authors = ["NVIDIA"]
+repository = ""
+keywords = ["digital twin", "hover", "info panel"]
+changelog = "docs/CHANGELOG.md"
+readme = "docs/README.md"
+preview_image = "data/preview.png"
+icon = "data/icon.png"
+writeTarget.kit = true
+
+[dependencies]
+"isaacsim.gui.components" = {}
+"omni.kit.uiapp" = {}
+"omni.kit.viewport.utility" = {}
+"omni.ui.scene" = {}
+"omni.usd" = {}
+"omni.kit.menu.utils" = {}
+"omni.kit.actions.core" = {}
+
+[[python.module]]
+name = "hover_extension_python_python"
+
+[settings]
+# JSON file with the placeholder data shown in the info panels.
+# Change this path if you move the file. The running extension reloads the file when it is saved.
+exts."hover.extension.python".data_file = "/home/saumy/Works/Unreal/For_Digitaltwin/dt_data.json"
+# Start the info panels / the heatmap (placeholder customers) when the extension loads.
+exts."hover.extension.python".panels_autostart = true
+exts."hover.extension.python".heatmap_autostart = true

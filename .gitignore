@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+
+# Archives / large binaries
+*.zip
+*.rar
+
+# USD stage + assets live outside this repo (see README)
+*.usd
+*.usda
+*.usdc
+*.usdz
+Assets/
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
