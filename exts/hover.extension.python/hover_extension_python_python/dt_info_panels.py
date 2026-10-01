@@ -68,6 +68,9 @@ TYPE_STYLE = {
     "meat_fridge": {"title": "MEAT REFRIGERATOR", "color": "#FF7A3D"},
     "vending":     {"title": "VENDING MACHINE",   "color": "#B37BFF"},
     "light":       {"title": "LIGHT",             "color": "#33C8FF"},
+    "checkout":    {"title": "CHECKOUT",          "color": "#3CC8C8"},
+    "bakery":      {"title": "BAKERY COUNTER",    "color": "#E0A040"},
+    "produce":     {"title": "PRODUCE STAND",     "color": "#5BD15B"},
 }
 
 # (row label, value key) per object type
@@ -82,10 +85,15 @@ TYPE_FIELDS = {
                     ("Energy Consumption", "power_w")],
     "vending": [("Temperature", "temperature_c"), ("Energy Consumption", "power_w")],
     "light": [("Energy Consumption", "power_w"), ("Intensity", "intensity")],
+    "checkout": [("Status", "status"), ("Transactions Today", "transactions_today"),
+                 ("Avg. Basket", "avg_basket_inr")],
+    "bakery": [("Display Temperature", "temperature_c"), ("Energy Consumption", "power_w")],
+    "produce": [("Freshness", "freshness_percent"), ("Stock %", "stock_percent")],
 }
 
 # Temperatures drift but stay inside these ranges (deg C)
-TEMP_RANGE = {"wall_fridge": (2.0, 5.0), "fridge": (2.0, 5.0), "meat_fridge": (-2.0, 2.0), "vending": (4.0, 8.0)}
+TEMP_RANGE = {"wall_fridge": (2.0, 5.0), "fridge": (2.0, 5.0), "meat_fridge": (-2.0, 2.0), "vending": (4.0, 8.0),
+              "bakery": (18.0, 24.0)}
 
 # Panel layout (pixels) - panel height is computed from these
 PAD = 12
@@ -195,11 +203,17 @@ def _chip_rows(items, panel_w):
     return rows
 
 
+def _has_bar(kind):
+    return any(key == "stock_percent" for _, key in TYPE_FIELDS[kind])
+
+
 def _panel_height(entry, panel_w):
     kind = entry["type"]
     h = TITLE_H + NAME_H + len(TYPE_FIELDS[kind]) * ROW_H
-    if kind == "shelf":
-        h += BAR_H + 8 + ITEMS_HDR_H + len(_chip_rows(entry.get("items", []), panel_w)) * (CHIP_H + CHIP_GAP)
+    if _has_bar(kind):
+        h += BAR_H + 8
+    if entry.get("items"):
+        h += ITEMS_HDR_H + len(_chip_rows(entry["items"], panel_w)) * (CHIP_H + CHIP_GAP)
     return h + PAD
 
 
@@ -700,7 +714,7 @@ class DTInfoPanels:
             panel.value_labels[key] = _text(right - PAD, ry, "-", C_TEXT, ROW_FONT, ui.Alignment.RIGHT_CENTER)
             y -= ROW_H
 
-        if kind == "shelf":
+        if _has_bar(kind):
             y -= 4
             bar_w = W - 2 * PAD
             panel.bar_y = y - BAR_H / 2.0
@@ -712,6 +726,7 @@ class DTInfoPanels:
                 panel.bar_fill = sc.Rectangle(width=LAYOUT_SCALE, height=BAR_H * LAYOUT_SCALE, color=C_GREEN)
             y -= BAR_H + 4
 
+        if entry.get("items"):
             _text(left + PAD, y - ITEMS_HDR_H / 2.0, "Available Items", C_MUTED, 13)
             y -= ITEMS_HDR_H
             for row in _chip_rows(entry.get("items", []), W):
@@ -739,6 +754,15 @@ class DTInfoPanels:
             v["stock_percent"] = _clamp(e["stock_percent"] + 3 * _wave(path + "sp", t, 70), 0, 100)
         if "door_status" in e:
             v["door_status"] = str(e["door_status"]).upper()
+        if "status" in e:
+            v["status"] = str(e["status"]).upper()
+        if "transactions_today" in e:  # only open counters keep scanning
+            grow = (t / 90.0) if str(e.get("status", "OPEN")).upper() == "OPEN" else 0.0
+            v["transactions_today"] = int(e["transactions_today"] + grow)
+        if "avg_basket_inr" in e:
+            v["avg_basket_inr"] = max(0.0, e["avg_basket_inr"] * (1 + 0.04 * _wave(path + "ab", t, 80)))
+        if "freshness_percent" in e:
+            v["freshness_percent"] = _clamp(e["freshness_percent"] + 2 * _wave(path + "fr", t, 90), 0, 100)
         if "temperature_c" in e:
             lo, hi = TEMP_RANGE.get(kind, (-50.0, 50.0))
             v["temperature_c"] = _clamp(e["temperature_c"] + 0.4 * _wave(path + "t", t, 40), lo, hi)
@@ -763,8 +787,14 @@ class DTInfoPanels:
             return f"{value}"
         if key == "stock_percent":
             return f"{value:.0f}%"
-        if key == "door_status":
+        if key in ("door_status", "status"):
             return value
+        if key == "transactions_today":
+            return f"{value}"
+        if key == "avg_basket_inr":
+            return f"INR {value:,.0f}"
+        if key == "freshness_percent":
+            return f"{value:.0f}%"
         if key == "temperature_c":
             return f"{value:.1f} °C"
         if key == "power_w":
@@ -785,7 +815,9 @@ class DTInfoPanels:
             label.text = self._fmt(key, values[key])
             if key == "door_status":
                 label.color = C_GREEN if values[key] == "CLOSED" else C_AMBER
-            elif key == "stock_percent":
+            elif key == "status":
+                label.color = C_GREEN if values[key] == "OPEN" else C_MUTED
+            elif key in ("stock_percent", "freshness_percent"):
                 label.color = _stock_color(values[key])
         if panel.bar_fill is not None and "stock_percent" in values:
             pct = values["stock_percent"]

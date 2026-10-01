@@ -11,7 +11,9 @@
 
 ## Modules
 - `dt_info_panels.py` - hover/select info panels (shelves, fridges, vending, lights) drawn with omni.ui.scene.
-- `dt_heatmap.py` - placeholder customers, floor heatmap, most-visited aisles, "Store Insights" window.
+- `dt_heatmap.py` - Isaac Sim side of the heatmap: overlay layers (heat / labels / customers), "Store Insights" window.
+- `store_sim.py` - pure numpy: walkable grid, destinations, checkout queues, shopper simulation, heat (unit tested).
+- `store_layout.py` - pxr only: reads fixtures, customer area, entrance from stage + dt_data.json -> StoreLayout.
 - `extension.py` - starts both on load (settings `panels_autostart`, `heatmap_autostart`), opens the stage on startup
   (`stage_path`, `open_stage_on_startup`), menu + window.
 - `paths.py` - repo-relative locations of data file and stage (no omni imports).
@@ -27,4 +29,5 @@
 ## Plan
 Follow `docs/ARCHITECTURE.md` phase by phase. Keep Isaac Sim working after every phase; the user tests
 visually in Isaac Sim and reports back (Claude cannot see the viewport - ask for screenshots / logs).
-Run pure-Python tests with pytest; never claim something works in Isaac Sim without the user's confirmation.
+Run tests with `./scripts/kit_python.sh -m unittest discover -s tests -v` (Isaac Sim python, no Kit UI);
+preview the heatmap without Isaac Sim: `./scripts/kit_python.sh scripts/preview_heatmap.py out.png`; never claim something works in Isaac Sim without the user's confirmation.

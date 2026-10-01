@@ -29,6 +29,9 @@ stage/                         the USD stage - NOT in git, downloaded by scripts
 scripts/run.sh                 start Isaac Sim with the extension
 scripts/get_stage.sh           download + unzip the stage from the GitHub release
 scripts/floor_size.py          Script Editor tool: measure and highlight the store floor
+scripts/kit_python.sh          Isaac Sim's python with USD + numpy (tests, offline tools)
+scripts/preview_heatmap.py     render the placeholder heatmap to a PNG without starting Isaac Sim
+tests/                         unit tests for the shopper simulation
 docs/ARCHITECTURE.md           target architecture and refactor plan
 ```
 
@@ -44,6 +47,19 @@ All paths can be changed without editing code (relative paths are relative to th
 | `/exts/hover.extension.python/heatmap_autostart` | `true` |
 
 Example: `./scripts/run.sh --/exts/hover.extension.python/stage_path=/data/OtherStore.usd`
+
+## Heatmap placeholder data
+All customer behaviour is simulated (nothing is real yet) and configured in `data/dt_data.json`:
+- `heatmap.customer_area` - floor rectangles customers may use (stage units, cm). Staff areas are left out.
+- `heatmap.entrance` - where customers enter and leave (the south doors).
+- `heatmap.zone_weights` - how often shelf aisles, fridges, produce, bakery and vending are visited.
+- checkout objects - `"status": "OPEN"` / `"CLOSED"` decides which counters customers queue at.
+
+After editing, press "Reset placeholder data" in Store Insights, or check it first without Isaac Sim:
+`./scripts/kit_python.sh scripts/preview_heatmap.py heatmap.png`
+
+## Tests
+`./scripts/kit_python.sh -m unittest discover -s tests -v`
 
 ## The USD stage
 Unreal Engine export: Z-up, centimetres, all prims under `/Root`. All references inside it are relative, so the

@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.4.0] - 2026-10-01
+### Changed
+- Heatmap covers the whole customer floor (`heatmap.customer_area` in dt_data.json): bakery front, checkout and
+  entrance zone, south wall-fridge aisle. Staff areas (behind the bakery counter, storage, offices) stay excluded.
+- Simulated customers now enter and leave through the south doors (`heatmap.entrance`), visit shelf aisles, fridges,
+  produce, bakery and vending (`heatmap.zone_weights`), queue at OPEN checkouts and pay before leaving.
+- FPS: the overlay is split into heat / label / customer layers; customer markers are created once and only moved,
+  heat and labels are redrawn only when they change (checked every 5 s) instead of rebuilding everything every second.
+- The initial heatmap fill (1 simulated hour) is spread over frames instead of freezing the UI.
+### Added
+- dt_data.json: checkout counters (status OPEN / CLOSED), bakery counters, bread shelves, the 8 wall-fridge cabinets,
+  produce stands - with hover panels (new types checkout, bakery, produce).
+- Store Insights: carts vs baskets, average time in store, visits per zone, checkout queues and waiting times.
+- `store_sim.py` (pure numpy simulation) and `store_layout.py` (USD reading) split out of dt_heatmap.py;
+  unit tests in `tests/`, `scripts/kit_python.sh`, `scripts/preview_heatmap.py` (heatmap PNG without Isaac Sim).
+
 ## [1.3.0] - 2026-10-01
 ### Changed
 - Repo layout: extension moved to `exts/hover.extension.python/` (folder name now matches the extension name).

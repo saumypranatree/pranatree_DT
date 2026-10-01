@@ -1,13 +1,15 @@
 {
   "_readme": [
-    "Placeholder data for dt_info_panels.py. Edit and save: the running script reloads this file automatically.",
-    "Keys under 'objects' are prim paths. 'type' is one of: shelf, wall_fridge, fridge, meat_fridge, vending, light.",
+    "Placeholder data for the info panels and the heatmap. Edit and save: the running extension reloads the panels automatically (heatmap: 'Reset placeholder data').",
+    "Keys under 'objects' are prim paths. 'type' is one of: shelf, wall_fridge, fridge, meat_fridge, vending, light, checkout, bakery, produce.",
     "shelf: max_product_pickup, num_products, stock_percent (0-100), items (list of names).",
     "wall_fridge / fridge / meat_fridge: door_status (OPEN / CLOSED), temperature_c, power_w.",
     "vending: temperature_c, power_w.   light: intensity_lm, power_w.",
+    "checkout: status (OPEN / CLOSED - only OPEN counters are used by simulated customers), transactions_today, avg_basket_inr.",
+    "bakery: temperature_c, power_w, items.   produce: freshness_percent, stock_percent, items.",
     "light_defaults: power_w used for USD light prims found automatically in the stage.",
-    "Numbers drift slowly around these values while the script runs; door_status and items do not change.",
-    "Optional \"heatmap\" block for dt_heatmap.py (stage units): {\"bounds\": [min_a, min_b, max_a, max_b], \"floor\": 0.0, \"entrance\": [a, b], \"exclude_obstacles\": [\"/Root/...\"]}"
+    "Numbers drift slowly around these values while the extension runs; status, door_status and items do not change.",
+    "heatmap (stage units = cm): customer_area = floor rectangles customers may use [min_x, min_y, max_x, max_y]; entrance = [x, y] where customers enter and leave; optional zone_weights, bounds, floor, exclude_obstacles."
   ],
   "light_defaults": {
     "power_w": 60
@@ -466,6 +468,183 @@
       "door_status": "CLOSED",
       "temperature_c": 3.6,
       "power_w": 243
+    },
+    "/Root/SM_CheckoutCounter_01": {
+      "type": "checkout",
+      "status": "CLOSED",
+      "transactions_today": 0,
+      "avg_basket_inr": 0
+    },
+    "/Root/SM_CheckoutCounter_02": {
+      "type": "checkout",
+      "status": "OPEN",
+      "transactions_today": 214,
+      "avg_basket_inr": 642
+    },
+    "/Root/SM_CheckoutCounter_03": {
+      "type": "checkout",
+      "status": "OPEN",
+      "transactions_today": 187,
+      "avg_basket_inr": 718
+    },
+    "/Root/SM_CheckoutCounter_04": {
+      "type": "checkout",
+      "status": "OPEN",
+      "transactions_today": 236,
+      "avg_basket_inr": 585
+    },
+    "/Root/SM_CheckoutCounter_05": {
+      "type": "checkout",
+      "status": "CLOSED",
+      "transactions_today": 0,
+      "avg_basket_inr": 0
+    },
+    "/Root/SM_BakeryCounter01": {
+      "type": "bakery",
+      "temperature_c": 20.5,
+      "power_w": 420,
+      "items": [
+        "Croissant",
+        "Chocolate Muffin",
+        "Garlic Bread",
+        "Pav",
+        "Fruit Cake"
+      ]
+    },
+    "/Root/SM_BakeryCounter02": {
+      "type": "bakery",
+      "temperature_c": 19.8,
+      "power_w": 460,
+      "items": [
+        "Black Forest Pastry",
+        "Veg Puff",
+        "Donut",
+        "Brownie",
+        "Cupcake"
+      ]
+    },
+    "/Root/SM_BreadShelf": {
+      "type": "shelf",
+      "max_product_pickup": 9,
+      "num_products": 64,
+      "stock_percent": 58,
+      "items": [
+        "Britannia Bread",
+        "Modern Brown Bread",
+        "Harvest Gold",
+        "Burger Buns"
+      ]
+    },
+    "/Root/SM_BreadShelf2": {
+      "type": "shelf",
+      "max_product_pickup": 7,
+      "num_products": 48,
+      "stock_percent": 44,
+      "items": [
+        "Multigrain Loaf",
+        "Rusk",
+        "Baguette",
+        "Sourdough"
+      ]
+    },
+    "/Root/SM_WallRefrigerator": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 3.4,
+      "power_w": 910
+    },
+    "/Root/SM_WallRefrigerator2": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 3.1,
+      "power_w": 880
+    },
+    "/Root/SM_WallRefrigerator3": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 3.8,
+      "power_w": 960
+    },
+    "/Root/SM_WallRefrigerator4": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 2.9,
+      "power_w": 905
+    },
+    "/Root/SM_WallRefrigerator5": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 3.6,
+      "power_w": 940
+    },
+    "/Root/SM_WallRefrigerator6": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 3.3,
+      "power_w": 870
+    },
+    "/Root/SM_WallRefrigerator7": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 4.0,
+      "power_w": 930
+    },
+    "/Root/SM_WallRefrigerator8": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 3.2,
+      "power_w": 890
+    },
+    "/Root/SM_WoodStand_01": {
+      "type": "produce",
+      "freshness_percent": 92,
+      "stock_percent": 74,
+      "items": [
+        "Potatoes",
+        "Onions",
+        "Tomatoes",
+        "Watermelon",
+        "Carrots"
+      ]
+    },
+    "/Root/SM_WoodStand_02": {
+      "type": "produce",
+      "freshness_percent": 88,
+      "stock_percent": 61,
+      "items": [
+        "Bananas",
+        "Apples",
+        "Oranges",
+        "Watermelon",
+        "Grapes"
+      ]
+    }
+  },
+  "heatmap": {
+    "customer_area": [
+      [
+        -2000,
+        -1790,
+        2000,
+        1240
+      ],
+      [
+        -400,
+        -2110,
+        900,
+        -1780
+      ]
+    ],
+    "entrance": [
+      250,
+      -2040
+    ],
+    "zone_weights": {
+      "aisle": 0.45,
+      "fridge": 0.2,
+      "produce": 0.15,
+      "bakery": 0.12,
+      "vending": 0.05
     }
   }
 }

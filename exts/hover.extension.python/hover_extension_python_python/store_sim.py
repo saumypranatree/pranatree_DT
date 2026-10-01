@@ -1,0 +1,637 @@
+"""Placeholder shopper simulation for the store heatmap. Pure Python + numpy: no omni / pxr imports,
+so it runs (and is unit tested) without Isaac Sim.
+
+Coordinates are the two horizontal stage axes (a, b) in stage units; `units_per_m` converts metres.
+Customers enter at the entrance, visit a few destinations (shelf aisles, fridges, produce, bakery,
+vending), queue at an open checkout, pay and leave through the entrance again. Heat is counted from
+where they walk (x1) and stand (x2), so the heatmap only shows floor that simulated people actually use.
+"""
+
+import collections
+import math
+import random
+import re
+
+import numpy as np
+
+# ------------------------------------------------------------------ tunables (metres / seconds)
+NUM_CUSTOMERS = 30
+CELL_M = 0.5                  # heatmap / walking grid cell size
+FIXTURE_PAD_M = 0.15          # clearance kept around fixtures and obstacles
+ACCESS_REACH_M = 1.2          # floor within this distance of a fixture counts as "at" the fixture
+WALK_SPEED_MPS = {"cart": 0.9, "basket": 1.0}
+BASKET_SHARE = 0.4            # share of customers with a basket instead of a cart
+STOPS_PER_TRIP = (3, 8)       # destinations visited before going to the checkout
+DWELL_S = {"aisle": (10.0, 45.0), "fridge": (8.0, 25.0), "produce": (10.0, 35.0),
+           "bakery": (40.0, 120.0), "vending": (10.0, 25.0)}
+PAY_S = (15.0, 45.0)           # 3 open lanes keep up with 30 customers, with short queues at busy times
+BUY_PROBABILITY = 0.55
+ZONE_WEIGHTS = {"aisle": 0.45, "fridge": 0.20, "produce": 0.15, "bakery": 0.12, "vending": 0.05}
+HEAT_HALF_LIFE_S = 1800       # old activity fades out with this half-life (simulated seconds)
+SEED = 7
+
+# checkout geometry: customers pay standing in the lane on the + side of the counter's short axis,
+# and queue behind each other along the long axis, away from the entrance (into the store)
+LANE_OFFSET_M = 0.45
+LANE_HALF_WIDTH_M = 0.25
+QUEUE_START_M = 0.6
+QUEUE_SPACING_M = 1.2
+MAX_QUEUE_SLOTS = 5
+
+ZONE_OF_KIND = {"shelf": "aisle", "wall_fridge": "fridge", "fridge": "fridge", "meat_fridge": "fridge",
+                "produce": "produce", "bakery": "bakery", "vending": "vending"}
+ZONE_TITLES = {"aisle": "Shelf aisles", "fridge": "Fridges", "produce": "Produce", "bakery": "Bakery",
+               "vending": "Vending", "checkout": "Checkout"}
+_SHELF_RE = re.compile(r"SM_Shelf_(\d+)([A-Za-z]*)$")
+
+
+def _pretty(name):
+    return name[3:] if name.startswith("SM_") else name
+
+
+# ------------------------------------------------------------------ store description
+class Fixture:
+    """One store fixture from the data file: prim name, data 'type', floor rectangle (min_a, min_b, max_a, max_b)."""
+
+    def __init__(self, name, kind, rect, items=(), status=None):
+        self.name = name
+        self.kind = kind
+        self.rect = tuple(float(v) for v in rect)
+        self.items = list(items)
+        self.status = status
+
+
+class Destination:
+    """A place customers walk to and stop at: a shelf aisle (shelves grouped by number) or one fixture."""
+
+    def __init__(self, name, zone, fixtures, rect, items):
+        self.name = name
+        self.zone = zone
+        self.fixtures = fixtures            # prim names
+        self.rect = rect
+        self.items = items
+        self.cells = []                     # walkable (i, j) cells where customers stand
+        self.popularity = 1.0
+        self.visits = 0
+        self.center = ((rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0)
+
+
+class Checkout:
+    """A checkout counter with a pay spot in its lane and queue slots behind it."""
+
+    def __init__(self, fixture, entrance, units_per_m):
+        u = units_per_m
+        r = fixture.rect
+        self.name = fixture.name
+        m = re.search(r"(\d+)$", fixture.name)
+        self.label = f"Checkout {int(m.group(1))}" if m else _pretty(fixture.name)
+        self.is_open = str(fixture.status or "OPEN").upper() == "OPEN"
+        lo, hi = (r[0], r[1]), (r[2], r[3])
+        center = ((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0)
+        L = 0 if (r[2] - r[0]) > (r[3] - r[1]) else 1   # long axis
+        S = 1 - L
+
+        def pt(l, s):
+            p = [0.0, 0.0]
+            p[L], p[S] = l, s
+            return tuple(p)
+
+        lane = hi[S] + LANE_OFFSET_M * u
+        sign = 1.0 if entrance is None or entrance[L] < center[L] else -1.0
+        far = hi[L] if sign > 0 else lo[L]
+        self.pay_point = pt(center[L], lane)
+        self.slot_points = [self.pay_point] + [
+            pt(far + sign * (QUEUE_START_M + k * QUEUE_SPACING_M) * u, lane) for k in range(MAX_QUEUE_SLOTS - 1)
+        ]
+        c0, c1 = pt(lo[L] - 1.0 * u, lane - LANE_HALF_WIDTH_M * u), pt(hi[L] + 1.0 * u, lane + LANE_HALF_WIDTH_M * u)
+        self.carve_rect = (min(c0[0], c1[0]), min(c0[1], c1[1]), max(c0[0], c1[0]), max(c0[1], c1[1]))
+        self.pay_cell = None
+        self.slot_cells = []
+        self.queue = []                     # customers, head first
+        self.served = 0
+        self.wait_sum = 0.0
+
+    @property
+    def usable(self):
+        return self.is_open and self.pay_cell is not None
+
+    def avg_wait(self):
+        return self.wait_sum / self.served if self.served else 0.0
+
+
+# ------------------------------------------------------------------ walkable grid
+class StoreGrid:
+    """Walkable floor grid. Blocked: fixtures, obstacles, building walls. Optionally limited to the building
+    floor and to customer-area rectangles; checkout lanes are carved open."""
+
+    def __init__(self, blocked_rects, bounds, units_per_m, floor_pts=None, wall_pts=None,
+                 area_rects=None, entrance=None, carve_rects=()):
+        self.u = units_per_m
+        self.cell = CELL_M * units_per_m
+        self.b = tuple(float(v) for v in bounds)  # (min_a, min_b, max_a, max_b)
+        self.nx = max(2, int(math.ceil((self.b[2] - self.b[0]) / self.cell)))
+        self.ny = max(2, int(math.ceil((self.b[3] - self.b[1]) / self.cell)))
+        pad = FIXTURE_PAD_M * units_per_m
+
+        ca = self.b[0] + (np.arange(self.nx) + 0.5) * self.cell
+        cb = self.b[1] + (np.arange(self.ny) + 0.5) * self.cell
+        self.ga, self.gb = np.meshgrid(ca, cb, indexing="ij")
+        blocked = np.zeros((self.nx, self.ny), dtype=bool)
+        solid = np.zeros_like(blocked)          # fixture footprints without padding (never carved)
+        for r in blocked_rects:
+            blocked |= self._in_rect(r, pad)
+            solid |= self._in_rect(r, 0.0)
+        if wall_pts is not None and len(wall_pts):
+            walls = self._rasterize(wall_pts)
+            blocked |= walls
+            solid |= walls
+        self.floor_found = False
+        if floor_pts is not None and len(floor_pts):
+            floor_mask = self._rasterize(floor_pts)
+            if floor_mask.mean() > 0.2:  # building floor really lies under this area
+                blocked |= ~floor_mask
+                self.floor_found = True
+        area = np.ones_like(blocked)
+        if area_rects:
+            area = np.zeros_like(blocked)
+            for r in area_rects:
+                area |= self._in_rect(r, 0.0)
+        walk = ~blocked & area
+        for r in carve_rects:
+            walk |= self._in_rect(r, 0.0) & ~solid & area
+        self.walkable = self._component(walk, entrance)
+        self.walkable_area_m2 = float(self.walkable.sum()) * CELL_M * CELL_M
+
+        cells = np.argwhere(self.walkable)
+        if entrance is not None:
+            d2 = (self.ga - entrance[0]) ** 2 + (self.gb - entrance[1]) ** 2
+            near = self.walkable & (d2 <= (1.5 * units_per_m) ** 2)
+            spawn = np.argwhere(near)
+            if not len(spawn):  # entrance point outside the floor: nearest walkable cell
+                k = np.argmin(np.where(self.walkable, d2, np.inf))
+                spawn = np.array([np.unravel_index(k, d2.shape)])
+        else:
+            edge = np.zeros_like(self.walkable)
+            edge[0, :] = edge[-1, :] = edge[:, 0] = edge[:, -1] = True
+            spawn = np.argwhere(edge & self.walkable)
+        if not len(spawn):
+            spawn = cells
+        self.entrance_cells = [(int(i), int(j)) for i, j in spawn]
+
+    def _in_rect(self, r, pad):
+        return (self.ga >= r[0] - pad) & (self.ga <= r[2] + pad) & (self.gb >= r[1] - pad) & (self.gb <= r[3] + pad)
+
+    def _rasterize(self, pts):
+        pts = np.asarray(pts, dtype=np.float64)
+        i = np.floor((pts[:, 0] - self.b[0]) / self.cell).astype(int)
+        j = np.floor((pts[:, 1] - self.b[1]) / self.cell).astype(int)
+        ok = (i >= 0) & (i < self.nx) & (j >= 0) & (j < self.ny)
+        mask = np.zeros((self.nx, self.ny), dtype=bool)
+        mask[i[ok], j[ok]] = True
+        return mask
+
+    def _component(self, walk, entrance):
+        """Connected walkable area: the one containing the entrance, else the largest."""
+        nx, ny = walk.shape
+        label = np.zeros(walk.shape, dtype=np.int32)
+        sizes = [0]
+        for i in range(nx):
+            for j in range(ny):
+                if walk[i, j] and not label[i, j]:
+                    cur = len(sizes)
+                    size = 0
+                    dq = collections.deque([(i, j)])
+                    label[i, j] = cur
+                    while dq:
+                        a, b = dq.popleft()
+                        size += 1
+                        for da, db in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                            p, q = a + da, b + db
+                            if 0 <= p < nx and 0 <= q < ny and walk[p, q] and not label[p, q]:
+                                label[p, q] = cur
+                                dq.append((p, q))
+                    sizes.append(size)
+        if len(sizes) == 1:
+            return walk
+        keep = int(np.argmax(sizes))
+        if entrance is not None:
+            d2 = (self.ga - entrance[0]) ** 2 + (self.gb - entrance[1]) ** 2
+            k = np.argmin(np.where(walk, d2, np.inf))
+            near = label[np.unravel_index(k, d2.shape)]
+            if near and sizes[near] >= 0.1 * max(sizes):  # ignore a tiny pocket right at the door
+                keep = int(near)
+        return label == keep
+
+    def center_of(self, i, j):
+        return (self.b[0] + (i + 0.5) * self.cell, self.b[1] + (j + 0.5) * self.cell)
+
+    def cell_of(self, pa, pb):
+        i = int((pa - self.b[0]) / self.cell)
+        j = int((pb - self.b[1]) / self.cell)
+        return min(max(i, 0), self.nx - 1), min(max(j, 0), self.ny - 1)
+
+    def cells_near(self, rect, reach):
+        inside = (self.ga >= rect[0] - reach) & (self.ga <= rect[2] + reach) & \
+                 (self.gb >= rect[1] - reach) & (self.gb <= rect[3] + reach) & self.walkable
+        return [(int(i), int(j)) for i, j in np.argwhere(inside)]
+
+    def path(self, start, goal):
+        """4-connected BFS on walkable cells; returns list of cells (without start) or None."""
+        if start == goal:
+            return []
+        prev = {start: None}
+        dq = collections.deque([start])
+        w = self.walkable
+        while dq:
+            a, b = dq.popleft()
+            for da, db in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                n = (a + da, b + db)
+                if 0 <= n[0] < self.nx and 0 <= n[1] < self.ny and w[n] and n not in prev:
+                    prev[n] = (a, b)
+                    if n == goal:
+                        out = [n]
+                        while prev[out[-1]] != start:
+                            out.append(prev[out[-1]])
+                        return out[::-1]
+                    dq.append(n)
+        return None
+
+
+def build_store(fixtures, obstacles, bounds, units_per_m, floor_pts=None, wall_pts=None,
+                area_rects=None, entrance=None):
+    """Fixtures + building samples -> (StoreGrid, destinations, checkouts)."""
+    checkouts = [Checkout(f, entrance, units_per_m) for f in fixtures if f.kind == "checkout"]
+    grid = StoreGrid([f.rect for f in fixtures] + list(obstacles), bounds, units_per_m, floor_pts, wall_pts,
+                     area_rects, entrance, [c.carve_rect for c in checkouts if c.is_open])
+    for c in checkouts:
+        c.pay_cell, c.slot_cells = None, []
+        for k, p in enumerate(c.slot_points):
+            cell = grid.cell_of(*p)
+            if not grid.walkable[cell]:
+                break
+            if k == 0:
+                c.pay_cell = cell
+            c.slot_cells.append(cell)
+
+    # destinations: shelves grouped into aisles by number (SM_Shelf_3A + SM_Shelf_3B -> Aisle 3), others one each
+    groups = collections.OrderedDict()
+    for f in fixtures:
+        zone = ZONE_OF_KIND.get(f.kind)
+        if zone is None:
+            continue
+        m = _SHELF_RE.search(f.name) if f.kind == "shelf" else None
+        key = ("aisle", int(m.group(1))) if m else (zone, f.name)
+        groups.setdefault(key, []).append(f)
+    reach = ACCESS_REACH_M * units_per_m
+    destinations = []
+    for key, members in sorted(groups.items(), key=lambda kv: (kv[0][0], str(kv[0][1]).zfill(6))):
+        rect = (min(f.rect[0] for f in members), min(f.rect[1] for f in members),
+                max(f.rect[2] for f in members), max(f.rect[3] for f in members))
+        items = []
+        for f in members:
+            items += [it for it in f.items if it not in items]
+        name = f"Aisle {key[1]}" if key[0] == "aisle" and isinstance(key[1], int) else _pretty(members[0].name)
+        zone = key[0] if key[0] == "aisle" else ZONE_OF_KIND[members[0].kind]
+        d = Destination(name, zone, [f.name for f in members], rect, items)
+        d.cells = grid.cells_near(rect, reach)
+        if d.cells:
+            destinations.append(d)
+    return grid, destinations, checkouts
+
+
+# ------------------------------------------------------------------ customers
+class Customer:
+    def __init__(self, cid, kind, pos, entered_at):
+        self.id = cid
+        self.kind = kind            # "cart" | "basket"
+        self.pos = pos              # (a, b) stage units
+        self.waypoints = []
+        self.state = "walk"         # walk -> dwell ... -> queue -> pay -> exit
+        self.plan = []              # destinations still to visit
+        self.target = None          # destination being walked to
+        self.dwell_left = 0.0
+        self.entered_at = entered_at
+        self.checkout = None
+        self.slot = None            # queue cell currently walked to / stood on
+        self.queued_at = 0.0
+
+
+class ShopSim:
+    def __init__(self, grid, destinations, checkouts, num_customers=NUM_CUSTOMERS, seed=SEED, zone_weights=None):
+        self.g = grid
+        self.destinations = destinations
+        for d in destinations:          # layouts can be reused: start from a clean state
+            d.visits = 0
+        for co in checkouts:
+            co.queue, co.served, co.wait_sum = [], 0, 0.0
+        self.checkouts = [c for c in checkouts if c.usable]
+        self.all_checkouts = checkouts
+        self.rng = random.Random(seed)
+        self.heat = np.zeros((grid.nx, grid.ny), dtype=np.float64)
+        self.sales = collections.Counter()
+        self.zone_visits = collections.Counter()
+        self.total_visits = 0
+        self.dwell_sum = 0.0
+        self.dwell_count = 0
+        self.trip_sum = 0.0
+        self.trip_count = 0
+        self.sim_time = 0.0
+        weights = dict(ZONE_WEIGHTS, **(zone_weights or {}))
+        self.zones = {}
+        for d in destinations:
+            self.zones.setdefault(d.zone, []).append(d)
+        self.zone_list = sorted(self.zones)
+        self.zone_weight = [max(0.0, float(weights.get(z, 0.05))) for z in self.zone_list]
+        self.item_weight = {}
+        for d in destinations:
+            d.popularity = self.rng.uniform(0.25, 1.0) ** 1.5
+            for it in d.items:
+                self.item_weight.setdefault(it, self.rng.uniform(0.2, 1.0) ** 2)
+        self._walk_cells = [(int(i), int(j)) for i, j in np.argwhere(grid.walkable)]
+        self._next_id = 0
+        self.customers = [self._new_customer(anywhere=True) for _ in range(num_customers)]
+
+    # ---------------------------------------------------------------- planning
+    def _jitter(self, p):
+        j = self.g.cell * 0.3
+        return (p[0] + self.rng.uniform(-j, j), p[1] + self.rng.uniform(-j, j))
+
+    def _sample_plan(self, n):
+        plan = []
+        if not self.zone_list or sum(self.zone_weight) <= 0:
+            return plan
+        for _ in range(n * 3):
+            if len(plan) >= n:
+                break
+            zone = self.rng.choices(self.zone_list, weights=self.zone_weight)[0]
+            options = [d for d in self.zones[zone] if d not in plan]
+            if options:
+                plan.append(self.rng.choices(options, weights=[d.popularity for d in options])[0])
+        return plan
+
+    def _new_customer(self, anywhere=False):
+        self._next_id += 1
+        kind = "basket" if self.rng.random() < BASKET_SHARE else "cart"
+        if anywhere:  # initial population: already somewhere in the store, part-way through the trip
+            cell = self.rng.choice(self._walk_cells)
+            entered = self.sim_time - self.rng.uniform(0.0, 600.0)
+            plan = self._sample_plan(self.rng.randint(1, STOPS_PER_TRIP[1]))
+        else:
+            cell = self.rng.choice(self.g.entrance_cells)
+            entered = self.sim_time
+            plan = self._sample_plan(self.rng.randint(*STOPS_PER_TRIP))
+        c = Customer(self._next_id, kind, self._jitter(self.g.center_of(*cell)), entered)
+        c.plan = plan
+        self._next(c)
+        return c
+
+    def _route(self, c, goal):
+        route = self.g.path(self.g.cell_of(*c.pos), goal)
+        if route is None:
+            return False
+        c.waypoints = [self._jitter(self.g.center_of(*cell)) for cell in route]
+        return True
+
+    def _next(self, c):
+        """Walk to the next destination, else to a checkout queue, else out."""
+        while c.plan:
+            d = c.plan.pop(0)
+            if self._route(c, self.rng.choice(d.cells)):
+                c.state, c.target = "walk", d
+                return
+        if c.checkout is None and self.checkouts:
+            for co in sorted(self.checkouts, key=lambda co: (len(co.queue), self.rng.random())):
+                slot = co.slot_cells[min(len(co.queue), len(co.slot_cells) - 1)]
+                if self._route(c, slot):
+                    co.queue.append(c)
+                    c.state, c.target, c.checkout, c.slot, c.queued_at = "queue", None, co, slot, self.sim_time
+                    return
+        self._leave(c)
+
+    def _leave(self, c):
+        c.state, c.target, c.checkout = "exit", None, None
+        if not self._route(c, self.rng.choice(self.g.entrance_cells)):
+            c.waypoints = []
+
+    def _queue_slot(self, c):
+        co = c.checkout
+        return co.slot_cells[min(co.queue.index(c), len(co.slot_cells) - 1)]
+
+    # ---------------------------------------------------------------- simulation step
+    def step(self, dt):
+        self.sim_time += dt
+        self.heat *= math.exp(-math.log(2.0) * dt / HEAT_HALF_LIFE_S)
+        for idx, c in enumerate(self.customers):
+            cell = self.g.cell_of(*c.pos)
+            if c.state == "dwell":
+                c.dwell_left -= dt
+                self.heat[cell] += dt * 2.0  # standing still counts more than walking past
+                if c.dwell_left <= 0.0:
+                    self._next(c)
+                continue
+            if c.state == "pay":
+                c.dwell_left -= dt
+                self.heat[cell] += dt * 2.0
+                if c.dwell_left <= 0.0:
+                    co = c.checkout
+                    co.queue.remove(c)
+                    co.served += 1
+                    self._leave(c)
+                continue
+            if c.state == "queue":
+                slot = self._queue_slot(c)
+                if slot != c.slot:            # the line moved up
+                    c.slot = slot
+                    self._route(c, slot)
+                if not c.waypoints:
+                    self.heat[cell] += dt * 2.0
+                    co = c.checkout
+                    if co.queue[0] is c and slot == co.pay_cell:
+                        co.wait_sum += self.sim_time - c.queued_at
+                        self.zone_visits["checkout"] += 1
+                        c.state, c.dwell_left = "pay", self.rng.uniform(*PAY_S)
+                    continue
+            self.heat[cell] += dt
+            if not c.waypoints:
+                if c.state == "exit":
+                    self.trip_sum += self.sim_time - c.entered_at
+                    self.trip_count += 1
+                    self.customers[idx] = self._new_customer()
+                elif c.target is not None:
+                    self._arrive(c)
+                else:
+                    self._next(c)
+                continue
+            self._move(c, WALK_SPEED_MPS[c.kind] * self.g.u * dt)
+
+    def _move(self, c, dist):
+        while dist > 0 and c.waypoints:
+            ta, tb = c.waypoints[0]
+            da, db = ta - c.pos[0], tb - c.pos[1]
+            d = math.hypot(da, db)
+            if d <= dist:
+                c.pos = (ta, tb)
+                c.waypoints.pop(0)
+                dist -= d
+            else:
+                c.pos = (c.pos[0] + da / d * dist, c.pos[1] + db / d * dist)
+                dist = 0
+
+    def _arrive(self, c):
+        d = c.target
+        d.visits += 1
+        self.total_visits += 1
+        self.zone_visits[d.zone] += 1
+        dwell = self.rng.uniform(*DWELL_S.get(d.zone, (5.0, 15.0)))
+        c.state, c.dwell_left, c.target = "dwell", dwell, None
+        self.dwell_sum += dwell
+        self.dwell_count += 1
+        if d.items and self.rng.random() < BUY_PROBABILITY:
+            item = self.rng.choices(d.items, weights=[self.item_weight[i] for i in d.items])[0]
+            self.sales[item] += self.rng.randint(1, 3)
+
+    def prewarm(self, seconds, dt=1.0):
+        for _ in range(int(seconds / dt)):
+            self.step(dt)
+
+    # ---------------------------------------------------------------- results
+    def heat_normalized(self):
+        """Blurred, 0..1 heat per cell (0 on blocked cells)."""
+        h = self.heat
+        k = np.array([1.0, 4.0, 6.0, 4.0, 1.0]) / 16.0
+        p = np.pad(h, ((2, 2), (0, 0)), mode="edge")
+        h = sum(k[i] * p[i:i + h.shape[0], :] for i in range(5))
+        p = np.pad(h, ((0, 0), (2, 2)), mode="edge")
+        h = sum(k[i] * p[:, i:i + h.shape[1]] for i in range(5))
+        h = np.where(self.g.walkable, h, 0.0)
+        vals = h[self.g.walkable]
+        ref = np.percentile(vals[vals > 0], 97) if np.any(vals > 0) else 1.0
+        return np.clip(h / max(ref, 1e-9), 0.0, 1.0)
+
+    def top_aisles(self, n=None):
+        ranked = sorted((d for d in self.destinations if d.zone == "aisle"), key=lambda d: d.visits, reverse=True)
+        return ranked if n is None else ranked[:n]
+
+    def visits_per_hour(self, dest):
+        return dest.visits / max(self.sim_time / 3600.0, 1e-6)
+
+    def kinds(self):
+        return collections.Counter(c.kind for c in self.customers)
+
+    def avg_trip_s(self):
+        return self.trip_sum / self.trip_count if self.trip_count else 0.0
+
+
+# ------------------------------------------------------------------ heat drawing helpers
+HEAT_LEVELS = 8
+OVERLAY_BLOCK = 2   # overlay drawn in blocks of 2x2 cells (1 m) to keep the rectangle count low
+
+
+def heat_color(t):
+    """0..1 -> (r, g, b): green (low) -> yellow -> red (high)."""
+    t = max(0.0, min(1.0, t))
+    if t < 0.5:
+        k = t / 0.5
+        return (0.15 + 0.85 * k, 0.80 + 0.05 * k, 0.25 - 0.15 * k)
+    k = (t - 0.5) / 0.5
+    return (1.0 - 0.05 * k, 0.85 - 0.70 * k, 0.10)
+
+
+def heat_strips(grid, t, eps=0.04, block=OVERLAY_BLOCK):
+    """Average heat over block x block cells, then merge neighbouring blocks of the same colour level
+    into strips. Returns [(i_start, i_end, j, level)] in block units (block size = grid.cell * block)."""
+    nx, ny = int(math.ceil(grid.nx / block)), int(math.ceil(grid.ny / block))
+    tp = np.zeros((nx * block, ny * block))
+    wp = np.zeros((nx * block, ny * block))
+    tp[:grid.nx, :grid.ny] = t * grid.walkable
+    wp[:grid.nx, :grid.ny] = grid.walkable
+    tb = tp.reshape(nx, block, ny, block).sum(axis=(1, 3))
+    wb = wp.reshape(nx, block, ny, block).sum(axis=(1, 3))
+    tb = np.where(wb > 0, tb / np.maximum(wb, 1), 0.0)
+    show = (wb >= block * block / 2.0) & (tb > eps)   # mostly walkable blocks only
+    lv = np.minimum((tb * HEAT_LEVELS).astype(int), HEAT_LEVELS - 1)
+    out = []
+    for j in range(ny):
+        i = 0
+        while i < nx:
+            if not show[i, j]:
+                i += 1
+                continue
+            k = i
+            while k + 1 < nx and show[k + 1, j] and lv[k + 1, j] == lv[i, j]:
+                k += 1
+            out.append((i, k, j, int(lv[i, j])))
+            i = k + 1
+    return out
+
+
+def heat_quads(grid, t, eps=0.04):
+    """Vertex-shared quad mesh over walkable cells with heat. Returns positions2d, vertex t, counts, indices."""
+    nx, ny = grid.nx, grid.ny
+    vt = np.zeros((nx + 1, ny + 1))
+    vn = np.zeros((nx + 1, ny + 1))
+    w = grid.walkable.astype(float)
+    for di in (0, 1):
+        for dj in (0, 1):
+            vt[di:di + nx, dj:dj + ny] += t * w
+            vn[di:di + nx, dj:dj + ny] += w
+    vt = np.where(vn > 0, vt / np.maximum(vn, 1), 0.0)
+    cells = np.argwhere(grid.walkable & (t > eps))
+    vid = {}
+    pos, vals, idx = [], [], []
+    for i, j in cells:
+        for a, b in ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)):
+            key = (a, b)
+            if key not in vid:
+                vid[key] = len(pos)
+                pos.append((grid.b[0] + a * grid.cell, grid.b[1] + b * grid.cell))
+                vals.append(float(vt[a, b]))
+            idx.append(vid[key])
+    return pos, vals, [4] * len(cells), idx
+
+
+# ------------------------------------------------------------------ building mesh sampling
+WALL_BAND_M = (0.15, 1.8)     # building geometry between these heights above the floor blocks walking
+_BARY = {}
+
+
+def _bary(n):
+    if n not in _BARY:
+        uv = [(i / n, j / n) for i in range(n + 1) for j in range(n + 1 - i)]
+        _BARY[n] = np.array(uv, dtype=np.float64)
+    return _BARY[n]
+
+
+def building_samples(W, tris, axes, floor_h, bounds, units_per_m, step):
+    """World points W (N,3) + triangles (T,3) -> (floor_pts, wall_pts) as (K,2) horizontal samples.
+    floor = up-facing triangles at floor height; wall = geometry in the WALL_BAND_M height band."""
+    a0, a1, up = axes
+    if len(tris) == 0:
+        return np.zeros((0, 2)), np.zeros((0, 2))
+    T = W[tris]                                   # (T,3,3)
+    h0, h1, z = T[:, :, a0], T[:, :, a1], T[:, :, up]
+    inside = (h0.max(1) >= bounds[0]) & (h0.min(1) <= bounds[2]) & (h1.max(1) >= bounds[1]) & (h1.min(1) <= bounds[3])
+    nrm = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
+    ln = np.linalg.norm(nrm, axis=1)
+    valid = ln > 1e-9
+    nz = np.zeros(len(T))
+    nz[valid] = np.abs(nrm[valid, up]) / ln[valid]
+    tol = 0.05 * units_per_m
+    is_floor = inside & valid & (nz > 0.9) & (np.abs(z - floor_h).max(1) < tol)
+    lo, hi = floor_h + WALL_BAND_M[0] * units_per_m, floor_h + WALL_BAND_M[1] * units_per_m
+    is_wall = inside & valid & ~is_floor & (z.max(1) > lo) & (z.min(1) < hi)
+
+    def sample(sel, band):
+        out = []
+        for tri in T[sel]:
+            e = max(np.linalg.norm(tri[1] - tri[0]), np.linalg.norm(tri[2] - tri[0]), np.linalg.norm(tri[2] - tri[1]))
+            n = int(min(max(1, math.ceil(e / step)), 400))
+            uv = _bary(n)
+            P = tri[0] + uv[:, :1] * (tri[1] - tri[0]) + uv[:, 1:] * (tri[2] - tri[0])
+            if band:
+                P = P[(P[:, up] > lo) & (P[:, up] < hi)]
+            if len(P):
+                out.append(P[:, [a0, a1]])
+        return np.concatenate(out) if out else np.zeros((0, 2))
+
+    return sample(is_floor, False), sample(is_wall, True)
