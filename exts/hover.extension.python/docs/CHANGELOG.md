@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.7.0] - 2026-10-01
+### Changed
+- In-scene mode is now the default ("Heatmap + customers inside the scene"): heat floor quad and customer discs are
+  real geometry in the session layer, so walls and shelves in front hide them. Overlay mode stays as an option.
+- Customers in the scene are flat discs (`UsdGeom.Cylinder`, blue cart / purple basket) with a white notch; one
+  prim per customer slot, only translate / rotate updated per frame inside one `Sdf.ChangeBlock`.
+- Hiding heat / customers in the scene uses USD visibility instead of deleting prims.
+### Added
+- Glow slider in Store Insights (emissive intensity of the heat and customer materials, default 150), so they stay
+  readable under dim scene lighting.
+
 ## [1.6.0] - 2026-10-01
 ### Changed
 - Customers are round dots lying flat on the floor (`sc.Arc`; blue = cart 0.35 m, purple = basket 0.24 m) with a

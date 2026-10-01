@@ -27,6 +27,9 @@
 - Screen-space shapes render at half the size of sc.Label text -> multiply geometry by `LAYOUT_SCALE = 2.0`.
 - Hover uses carb.input polling + `viewport_api.request_query()`; omni.ui mouse-move needs a pressed button.
 - Nothing is written to the user's USD; overlays live in the viewport or the session layer.
+- Default heatmap mode is "usd": everything under /DT_Heatmap in the SESSION layer (heat quad with OmniPBR +
+  `dynamic://dt_heatmap`, customer discs). Always author there via `Usd.EditContext(stage, session_layer)` or Sdf
+  specs of the session layer - never the root layer.
 
 ## Plan
 Follow `docs/ARCHITECTURE.md` phase by phase. Keep Isaac Sim working after every phase; the user tests

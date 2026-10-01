@@ -19,10 +19,13 @@ Where the numbers come from (all placeholder, nothing is real)
       queue at an OPEN checkout, pay and leave (store_sim.py). Heat, visits, queues and sales are
       counted from that simulation.
 
-The heatmap is one smooth image (store_sim.heat_image): drawn over the viewport ("overlay" mode) or as the
-texture of one floor quad ("usd" mode). Updates only upload new pixels - nothing is rebuilt.
-Nothing is written to your USD file. In "usd" mode the quad + material live in the session layer only and
-are removed by stop().
+Two display modes (switch in Store Insights):
+    * "usd" (default) - inside the 3D scene: the heat image is the texture of one floor quad and customers are
+      small discs, so walls and shelves in front of them hide them like real objects. They live in the session
+      layer only (never saved) and are removed by stop(). A "Glow" slider keeps them readable in any lighting.
+    * "overlay" - drawn on top of the viewport picture (always visible, also through walls).
+The heat image is computed once (store_sim.heat_image) and only its pixels are uploaded on updates.
+Nothing is written to your USD file.
 """
 
 import builtins
@@ -46,8 +49,10 @@ from .store_sim import heat_color
 
 # ------------------------------------------------------------------ settings
 DATA_FILE = default_data_file()  # <repo>/data/dt_data.json
-HEATMAP_MODE = "overlay"      # "overlay": see-through colours drawn over the viewport (default)
-                              # "usd": a coloured floor mesh in the scene (hidden behind shelves, visible in renders)
+HEATMAP_MODE = "usd"          # "usd": heat floor + customer discs inside the 3D scene, hidden behind walls (default)
+                              # "overlay": drawn on top of the viewport picture (always visible)
+GLOW = 150.0                  # in-scene mode: emissive intensity of heat + customers (0 = lit only by the scene)
+GLOW_MAX = 1000.0             # range of the Glow slider in Store Insights
 SIM_SPEED = 1.0               # simulated seconds per real second (1 = real time, customers walk at real pace)
 PREWARM_S = 3600              # simulate this many seconds at start so the heatmap is filled immediately
 PREWARM_CHUNK_S = 30          # ... spread over frames (this many simulated seconds per frame) - no UI freeze
@@ -60,6 +65,7 @@ HEAT_LIFT_M = 0.03            # heatmap height above the floor
 LAYOUT_SCALE = 2.0            # same screen-space correction as dt_info_panels.py
 DOT_RADIUS_M = {"cart": 0.35, "basket": 0.24}   # customer dots, lying flat on the floor
 DOT_LIFT_M = 0.06             # dots just above the heatmap
+DOT_HEIGHT_M = 0.03           # in-scene dots: thickness of the disc
 DEBUG = False
 
 _GLOBAL_HANDLE = "_dt_heatmap_instance"
@@ -91,6 +97,7 @@ C_TEXT = _rgba("#E8ECF1")
 C_MUTED = _rgba("#8A94A3")
 C_CUSTOMER = {"cart": _rgba("#2F7BFF"), "basket": _rgba("#A35CFF")}
 C_WHITE = _rgba("#FFFFFF")
+RGB_CUSTOMER = {"cart": (0.18, 0.48, 1.0), "basket": (0.64, 0.36, 1.0)}   # same colours as C_CUSTOMER, 0..1
 
 
 def _subscribe_update(fn):
@@ -137,6 +144,8 @@ class DTHeatmap:
         self._heat_image = None
         self._usd_texture = None     # in-scene: ui.DynamicTextureProvider(HEAT_TEXTURE)
         self._saved_fractional = None
+        self._dots = []              # in-scene mode: per customer slot, Sdf specs updated every frame
+        self._glow = GLOW
         self._last_labels = None
         self._mode = HEATMAP_MODE
         self.info = {}
@@ -238,7 +247,7 @@ class DTHeatmap:
 
         if not self._ensure_view():
             return
-        if len(self._markers) != len(self.sim.customers):
+        if self._mode == "overlay" and len(self._markers) != len(self.sim.customers):
             self._build_markers()
         if now - self._last_heat > HEAT_REDRAW_S:
             self._last_heat = now
@@ -247,7 +256,10 @@ class DTHeatmap:
             self._last_label_check = now
             self._redraw_labels()
         if self._show["customers"]:
-            self._move_points()
+            if self._mode == "usd":
+                self._move_dots(stage)
+            else:
+                self._move_points()
         if now - self._last_window > 1.0:
             self._last_window = now
             self._update_window()
@@ -268,8 +280,7 @@ class DTHeatmap:
             self._heat_xf = sc.Transform()
             self._aisle_xf = sc.Transform()
             self._cust_xf = sc.Transform()
-        for key, xf in (("heat", self._heat_xf), ("aisles", self._aisle_xf), ("customers", self._cust_xf)):
-            xf.visible = self._show[key] and not (key == "heat" and self._mode != "overlay")
+        self._apply_overlay_visibility()
         vw.viewport_api.add_scene_view(self._view)
         self._vw = vw
         self._heat_dirty, self._last_labels = True, None
@@ -416,7 +427,20 @@ class DTHeatmap:
                         with sc.Transform(scale_to=sc.Space.SCREEN):
                             _label_panel(lines, color)
 
-    # ---------------------------------------------------------------- "usd" heatmap mode (session layer only)
+    # ---------------------------------------------------------------- "usd" mode: heat + customers in the scene
+    def _omnipbr(self, stage, path, inputs):
+        """OmniPBR material in the session layer (caller sets the session edit target)."""
+        mat = UsdShade.Material.Define(stage, path)
+        shader = UsdShade.Shader.Define(stage, path + "/Shader")
+        shader.SetSourceAsset(Sdf.AssetPath("OmniPBR.mdl"), "mdl")
+        shader.SetSourceAssetSubIdentifier("OmniPBR", "mdl")
+        for name, vtype, value in inputs:
+            shader.CreateInput(name, vtype).Set(value)
+        out = shader.CreateOutput("out", Sdf.ValueTypeNames.Token)
+        for o in ("surface", "displacement", "volume"):
+            mat.CreateOutput(f"mdl:{o}", Sdf.ValueTypeNames.Token).ConnectToSource(out)
+        return mat
+
     def _ensure_usd(self, stage):
         """One textured floor quad + OmniPBR material in the session layer. The texture is an in-memory
         dynamic texture, so updates never touch USD (and nothing is ever written to the user's file)."""
@@ -435,7 +459,6 @@ class DTHeatmap:
             UsdGeom.Xform.Define(stage, _SESSION_ROOT)
             mesh = UsdGeom.Mesh.Define(stage, _SESSION_ROOT + "/HeatMesh")
             prim = mesh.GetPrim()
-            prim.CreateAttribute("omni:kit:selectable", Sdf.ValueTypeNames.Bool).Set(False)
             prim.CreateAttribute("primvars:doNotCastShadows", Sdf.ValueTypeNames.Bool).Set(True)
             mesh.CreateDoubleSidedAttr().Set(True)
             corners = [(b0, b1), (b2, b1), (b2, b3), (b0, b3)]
@@ -447,37 +470,145 @@ class DTHeatmap:
             st = UsdGeom.PrimvarsAPI(prim).CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray,
                                                           UsdGeom.Tokens.vertex)
             st.Set(Vt.Vec2fArray([(0, 0), (1, 0), (1, 1), (0, 1)]))  # image row 0 (north) = v 1
-
-            mat = UsdShade.Material.Define(stage, _SESSION_ROOT + "/HeatMaterial")
-            shader = UsdShade.Shader.Define(stage, _SESSION_ROOT + "/HeatMaterial/Shader")
-            shader.SetSourceAsset(Sdf.AssetPath("OmniPBR.mdl"), "mdl")
-            shader.SetSourceAssetSubIdentifier("OmniPBR", "mdl")
-            for name, vtype, value in (
+            if not self._show["heat"]:
+                mesh.MakeInvisible()
+            mat = self._omnipbr(stage, _SESSION_ROOT + "/Looks/Heat", (
                 ("diffuse_texture", Sdf.ValueTypeNames.Asset, tex),
                 ("enable_opacity", Sdf.ValueTypeNames.Bool, True),
                 ("enable_opacity_texture", Sdf.ValueTypeNames.Bool, True),
                 ("opacity_texture", Sdf.ValueTypeNames.Asset, tex),
                 ("opacity_mode", Sdf.ValueTypeNames.Int, 0),          # mono_alpha: opacity = texture alpha
                 ("opacity_threshold", Sdf.ValueTypeNames.Float, 0.0),
+                ("enable_emission", Sdf.ValueTypeNames.Bool, True),   # glow: readable in any lighting
+                ("emissive_color_texture", Sdf.ValueTypeNames.Asset, tex),
+                ("emissive_intensity", Sdf.ValueTypeNames.Float, float(self._glow)),
                 ("reflection_roughness_constant", Sdf.ValueTypeNames.Float, 1.0),
                 ("specular_level", Sdf.ValueTypeNames.Float, 0.0),
-            ):
-                shader.CreateInput(name, vtype).Set(value)
-            out = shader.CreateOutput("out", Sdf.ValueTypeNames.Token)
-            for o in ("surface", "displacement", "volume"):
-                mat.CreateOutput(f"mdl:{o}", Sdf.ValueTypeNames.Token).ConnectToSource(out)
+            ))
             UsdShade.MaterialBindingAPI.Apply(prim).Bind(mat)
 
-    def _remove_usd(self):
-        stage = omni.usd.get_context().get_stage()
-        if stage is None:
+    def _dot_geometry(self, kind):
+        """(disc radius, notch translate, notch scale) for a customer kind, in stage units."""
+        u = self.lay.units_per_m
+        r = DOT_RADIUS_M[kind] * u
+        up = self.lay.axes[2]
+        top = DOT_HEIGHT_M * u / 2.0                    # disc top, relative to the dot centre
+        size = [0.8 * r, 0.05 * u, 0.012 * u]           # notch: along +x, thin, flat on the disc
+        pos = [0.6 * r, 0.0, top + 0.006 * u]
+        if up != 2:                                      # Y-up: heights go to y
+            size = [size[0], size[2], size[1]]
+            pos = [pos[0], pos[2], pos[1]]
+        return r, Gf.Vec3d(*pos), Gf.Vec3f(*size)
+
+    def _ensure_dots(self, stage):
+        """One flat disc + white notch per customer slot in the session layer, created once. Only the slot's
+        translate / rotate change every frame (written in one Sdf change block); kind changes swap the
+        material and size. Discs are real geometry, so walls and shelves hide them."""
+        n = len(self.sim.customers)
+        if len(self._dots) == n and stage.GetPrimAtPath(_SESSION_ROOT + "/Customers"):
             return
-        try:
-            with Usd.EditContext(stage, stage.GetSessionLayer()):
-                if stage.GetPrimAtPath(_SESSION_ROOT):
-                    stage.RemovePrim(_SESSION_ROOT)
-        except Exception:
-            pass
+        self._ensure_usd(stage)
+        layer = stage.GetSessionLayer()
+        up = self.lay.axes[2]
+        axis = "Z" if up == 2 else "Y"
+        u = self.lay.units_per_m
+        self._dots = []
+        with Usd.EditContext(stage, layer):
+            if stage.GetPrimAtPath(_SESSION_ROOT + "/Customers"):
+                stage.RemovePrim(_SESSION_ROOT + "/Customers")
+            root = UsdGeom.Xform.Define(stage, _SESSION_ROOT + "/Customers")
+            if not self._show["customers"]:
+                root.MakeInvisible()
+            looks = {}
+            for key, rgb in list(RGB_CUSTOMER.items()) + [("notch", (1.0, 1.0, 1.0))]:
+                looks[key] = self._omnipbr(stage, f"{_SESSION_ROOT}/Looks/Customer_{key}", (
+                    ("diffuse_color_constant", Sdf.ValueTypeNames.Color3f, Gf.Vec3f(*rgb)),
+                    ("enable_emission", Sdf.ValueTypeNames.Bool, True),
+                    ("emissive_color", Sdf.ValueTypeNames.Color3f, Gf.Vec3f(*rgb)),
+                    ("emissive_intensity", Sdf.ValueTypeNames.Float, float(self._glow)),
+                ))
+            for k, c in enumerate(self.sim.customers):
+                path = f"{_SESSION_ROOT}/Customers/C_{k:02d}"
+                xf = UsdGeom.Xform.Define(stage, path)
+                xf.AddTranslateOp().Set(Gf.Vec3d(*self._customer_pos(c)))
+                rot = xf.AddRotateZOp() if up == 2 else xf.AddRotateYOp()
+                rot.Set(self._dot_angle(c.heading))
+                r, npos, nsize = self._dot_geometry(c.kind)
+                disc = UsdGeom.Cylinder.Define(stage, path + "/Disc")
+                disc.CreateAxisAttr().Set(axis)
+                disc.CreateRadiusAttr().Set(r)
+                disc.CreateHeightAttr().Set(DOT_HEIGHT_M * u)
+                disc.CreateExtentAttr().Set(Vt.Vec3fArray([Gf.Vec3f(-r, -r, -r), Gf.Vec3f(r, r, r)]))
+                notch = UsdGeom.Cube.Define(stage, path + "/Notch")
+                notch.CreateSizeAttr().Set(1.0)
+                notch.AddTranslateOp().Set(npos)
+                notch.AddScaleOp().Set(nsize)
+                for g in (disc, notch):
+                    g.GetPrim().CreateAttribute("primvars:doNotCastShadows", Sdf.ValueTypeNames.Bool).Set(True)
+                UsdShade.MaterialBindingAPI.Apply(disc.GetPrim()).Bind(looks[c.kind])
+                UsdShade.MaterialBindingAPI.Apply(notch.GetPrim()).Bind(looks["notch"])
+                rot_name = "xformOp:rotateZ" if up == 2 else "xformOp:rotateY"
+                self._dots.append({
+                    "t": layer.GetAttributeAtPath(f"{path}.xformOp:translate"),
+                    "r": layer.GetAttributeAtPath(f"{path}.{rot_name}"),
+                    "disc": disc, "notch": notch, "kind": c.kind, "looks": looks,
+                })
+
+    def _dot_angle(self, heading):
+        """Heading (radians, from +a towards +b) -> rotate op angle in degrees."""
+        deg = math.degrees(heading)
+        return deg if self.lay.axes[2] == 2 else -deg   # Y-up: rotating about +Y turns +x towards -z
+
+    def _move_dots(self, stage):
+        self._ensure_dots(stage)
+        with Sdf.ChangeBlock():  # one notification for all customers
+            for d, c in zip(self._dots, self.sim.customers):
+                d["t"].default = Gf.Vec3d(*self._customer_pos(c))
+                d["r"].default = float(self._dot_angle(c.heading))
+        for d, c in zip(self._dots, self.sim.customers):
+            if d["kind"] != c.kind:   # this slot got a new customer with the other kind (rare)
+                r, npos, nsize = self._dot_geometry(c.kind)
+                with Usd.EditContext(stage, stage.GetSessionLayer()):
+                    d["disc"].GetRadiusAttr().Set(r)
+                    d["disc"].GetExtentAttr().Set(Vt.Vec3fArray([Gf.Vec3f(-r, -r, -r), Gf.Vec3f(r, r, r)]))
+                    ops = d["notch"].GetOrderedXformOps()
+                    ops[0].Set(npos)
+                    ops[1].Set(nsize)
+                    UsdShade.MaterialBindingAPI(d["disc"].GetPrim()).Bind(d["looks"][c.kind])
+                d["kind"] = c.kind
+
+    def _set_glow(self, value):
+        """Glow slider: emissive intensity of every in-scene material (heat + customers)."""
+        self._glow = float(value)
+        stage = omni.usd.get_context().get_stage()
+        looks = stage.GetPrimAtPath(_SESSION_ROOT + "/Looks") if stage else None
+        if not looks:
+            return
+        with Usd.EditContext(stage, stage.GetSessionLayer()):
+            for mat in looks.GetChildren():
+                attr = stage.GetPrimAtPath(f"{mat.GetPath()}/Shader").GetAttribute("inputs:emissive_intensity")
+                if attr:
+                    attr.Set(self._glow)
+
+    def _set_usd_visible(self, child, visible):
+        stage = omni.usd.get_context().get_stage()
+        prim = stage.GetPrimAtPath(f"{_SESSION_ROOT}/{child}") if stage else None
+        if not prim:
+            return
+        with Usd.EditContext(stage, stage.GetSessionLayer()):
+            img = UsdGeom.Imageable(prim)
+            img.MakeVisible() if visible else img.MakeInvisible()
+
+    def _remove_usd(self):
+        self._dots = []
+        stage = omni.usd.get_context().get_stage()
+        if stage is not None:
+            try:
+                with Usd.EditContext(stage, stage.GetSessionLayer()):
+                    if stage.GetPrimAtPath(_SESSION_ROOT):
+                        stage.RemovePrim(_SESSION_ROOT)
+            except Exception:
+                pass
         if self._saved_fractional is not None:  # put the render setting back as the user had it
             try:
                 carb.settings.get_settings().set(_FRACTIONAL_OPACITY, self._saved_fractional)
@@ -505,7 +636,12 @@ class DTHeatmap:
                         cb = ui.CheckBox(width=22)
                         cb.model.set_value(self._mode == "usd")
                         cb.model.add_value_changed_fn(lambda m: self._set_mode("usd" if m.get_value_as_bool() else "overlay"))
-                        ui.Label("Heatmap inside the scene (hidden behind shelves)")
+                        ui.Label("Heatmap + customers inside the scene (hidden behind walls)")
+                    with ui.HStack(height=22, spacing=6):
+                        ui.Label("Glow", width=40)
+                        glow = ui.FloatSlider(min=0.0, max=GLOW_MAX, step=10.0)
+                        glow.model.set_value(self._glow)
+                        glow.model.add_value_changed_fn(lambda m: self._set_glow(m.get_value_as_float()))
                     ui.Button("Reset placeholder data", height=26, clicked_fn=self._reset)
                     ui.Spacer(height=4)
                     ui.Label("Store size (measured from the stage)", style={"font_size": 15})
@@ -571,25 +707,32 @@ class DTHeatmap:
             else:
                 name.text, value.text, bar.width = "", "", ui.Percent(0)
 
+    def _apply_overlay_visibility(self):
+        """Overlay layers: labels always; heat + customers only in overlay mode."""
+        for key, xf in (("heat", self._heat_xf), ("aisles", self._aisle_xf), ("customers", self._cust_xf)):
+            if xf is not None:
+                xf.visible = self._show[key] and (key == "aisles" or self._mode == "overlay")
+
     def _set_mode(self, mode):
         self._mode = mode
         if mode != "usd":
-            self._remove_usd()
-        if self._heat_xf is not None:
-            self._heat_xf.visible = self._show["heat"] and mode == "overlay"
+            self._remove_usd()          # heat quad + customer discs leave the scene
+        elif self._cust_xf is not None:
+            self._cust_xf.clear()       # overlay dots are rebuilt if the overlay comes back
+            self._markers = []
+        self._apply_overlay_visibility()
         self._heat_dirty = True
         self._last_heat = 0.0
 
     def _toggle(self, key, value):
         self._show[key] = value
-        xf = {"heat": self._heat_xf, "aisles": self._aisle_xf, "customers": self._cust_xf}[key]
-        if xf is not None:
-            xf.visible = value and not (key == "heat" and self._mode != "overlay")
-        if key == "heat" and not value:
-            self._remove_usd()
+        self._apply_overlay_visibility()
         if key == "heat":
+            self._set_usd_visible("HeatMesh", value)
             self._heat_dirty = True
             self._last_heat = 0.0
+        elif key == "customers":
+            self._set_usd_visible("Customers", value)
         elif key == "aisles":
             self._last_labels = None
             self._last_label_check = 0.0
