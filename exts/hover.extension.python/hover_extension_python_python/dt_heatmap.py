@@ -43,8 +43,8 @@ from omni.kit.viewport.utility import get_active_viewport_window
 from omni.ui import scene as sc
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, Vt
 
-from . import store_layout, store_sim
-from .paths import default_data_file
+from . import camera_rig, store_layout, store_sim
+from .paths import cameras_file, default_data_file
 from .store_sim import heat_color
 
 # ------------------------------------------------------------------ settings
@@ -74,6 +74,9 @@ _FRAME_ID = "dt_heatmap_frame"
 _SESSION_ROOT = "/DT_Heatmap"
 _FRACTIONAL_OPACITY = "/rtx/raytracing/fractionalCutoutOpacity"  # RTX: soft (not cut-out) transparency
 _WINDOW_TITLE = "Store Insights (placeholder)"
+_PERSP = "/OmniverseKit_Persp"   # Kit's own perspective camera (session layer) - the one the glide moves
+CAMERA1_PRIM = "/Root/Camera"   # Camera 1 default view (read only, never moved)
+BUILDING_PRIM = "/Root/SM_SMBuilding"   # Camera 2 lens is fitted to this prim's bounding box
 
 RANK_COLORS = ["#FF3B30", "#FF8A00", "#FFC400"]
 ZONE_ORDER = ["aisle", "fridge", "produce", "bakery", "vending", "checkout"]
@@ -148,6 +151,8 @@ class DTHeatmap:
         self._saved_fractional = None
         self._dots = []              # in-scene mode: per customer slot, Sdf specs updated every frame
         self._glow = GLOW
+        self._rig = camera_rig.CameraRig(cameras_file())
+        self._cam_buttons = {}
         self._last_labels = None
         self._mode = HEATMAP_MODE
         self.info = {}
@@ -165,10 +170,13 @@ class DTHeatmap:
         self._running = True
         self._sub = _subscribe_update(self._on_update)
         self._build_window()
+        self._update_camera_ui()
         _log(f"started ({self._mode} mode) - data file: {self._data_file}")
 
     def stop(self):
         self._running = False
+        self._rig.cancel()
+        self._cam_buttons = {}
         if self._sub is not None:
             _release(self._sub)
         self._sub = None
@@ -211,6 +219,12 @@ class DTHeatmap:
         if stage is None:
             return
         key = stage.GetRootLayer().identifier
+        if key != self._stage_key:
+            self._rig.cancel()     # new stage: camera defaults are read again on the next button press
+            self._rig.current = None
+            self._rig.defaults = {}
+            self._update_camera_ui()
+        self._tick_cameras(stage)
         if key != self._stage_key:
             self._stage_key = key  # set first: a failing stage is not retried every frame
             self.lay = self.sim = None
@@ -619,6 +633,132 @@ class DTHeatmap:
                 pass
             self._saved_fractional = None
 
+    # ---------------------------------------------------------------- cameras (Store Insights buttons)
+    def _viewport_api(self):
+        vw = get_active_viewport_window()
+        return vw.viewport_api if vw is not None else None
+
+    @staticmethod
+    def _read_pose(stage, path):
+        """Pose of any camera prim: world matrix, lens and orbit point (omni:kit:centerOfInterest)."""
+        prim = stage.GetPrimAtPath(path)
+        if not prim or not prim.IsA(UsdGeom.Camera):
+            return None
+        cam = UsdGeom.Camera(prim)
+        world = UsdGeom.Xformable(prim).ComputeLocalToWorldTransform(Usd.TimeCode.Default())
+        coi_attr = prim.GetAttribute("omni:kit:centerOfInterest")
+        coi = world.Transform(Gf.Vec3d(*coi_attr.Get())) if coi_attr and coi_attr.Get() is not None else None
+        return camera_rig.Pose(world, cam.GetFocalLengthAttr().Get() or camera_rig.DEFAULT_FOCAL,
+                               cam.GetHorizontalApertureAttr().Get() or camera_rig.DEFAULT_H_APERTURE, coi)
+
+    def _camera_defaults(self, stage, vp):
+        """Camera 1 = /Root/Camera as it is now; Camera 2 = the agreed top-down matrix, lens fitted so the
+        building fills the current viewport."""
+        cam1 = self._read_pose(stage, CAMERA1_PRIM)
+        if cam1 is None:
+            _log(f"{CAMERA1_PRIM} not found - Camera 1 uses the current view")
+            cam1 = self._read_pose(stage, vp.camera_path)
+        try:
+            w, h = vp.resolution
+            aspect = w / h if w and h else 16.0 / 9.0
+        except Exception:
+            aspect = 16.0 / 9.0
+        building = stage.GetPrimAtPath(BUILDING_PRIM)
+        cache = UsdGeom.BBoxCache(Usd.TimeCode.Default(), [UsdGeom.Tokens.default_, UsdGeom.Tokens.render])
+        rng = cache.ComputeWorldBound(building).ComputeAlignedRange() if building else None
+        m2 = camera_rig.CAMERA2_MATRIX
+        if rng is not None and not rng.IsEmpty():
+            lo, hi = rng.GetMin(), rng.GetMax()
+            corners = [(x, y, z) for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]
+            focal = camera_rig.fit_focal(m2, camera_rig.DEFAULT_H_APERTURE, aspect, corners)
+            floor = lo[2]
+        else:
+            focal, floor = 22.0, 0.0
+        pos = m2.ExtractTranslation()
+        cam2 = camera_rig.Pose(m2, focal, camera_rig.DEFAULT_H_APERTURE, (pos[0], pos[1], floor))
+        self._rig.set_defaults(cam1, cam2)
+        _log(f"cameras: Camera 2 lens {focal:.1f} mm (building fills the {aspect:.2f}:1 viewport)")
+
+    def _on_camera(self, name):
+        """Camera button: glide Kit's perspective camera to the saved view (ignored while gliding)."""
+        try:
+            stage = omni.usd.get_context().get_stage()
+            vp = self._viewport_api()
+            if stage is None or vp is None or self._rig.busy:
+                return
+            if not self._rig.defaults:
+                self._camera_defaults(stage, vp)
+            view = self._read_pose(stage, vp.camera_path)
+            if self._rig.request(name, view, time.monotonic()):
+                if str(vp.camera_path) != _PERSP:   # e.g. looking through /Root/Camera: never move that prim
+                    vp.camera_path = _PERSP
+                self._tick_cameras(stage)           # first frame of the glide right away
+            self._update_camera_ui()
+        except Exception as exc:
+            carb.log_error(f"[dt_heatmap] camera switch failed: {exc}")
+
+    def _reset_cameras(self):
+        self._rig.reset()
+        self._update_camera_ui()
+        _log("cameras reset to their default views")
+
+    def _tick_cameras(self, stage):
+        pose, done = self._rig.update(time.monotonic())
+        if pose is None:
+            return
+        try:
+            self._apply_pose(stage, pose, set_coi=done)
+        except Exception as exc:
+            self._rig.cancel()
+            carb.log_error(f"[dt_heatmap] camera glide stopped: {exc}")
+        if done:
+            self._update_camera_ui()
+
+    def _apply_pose(self, stage, pose, set_coi):
+        """Move Kit's perspective camera. All writes go to the session layer (never the user's file), like
+        Kit's own camera navigation, without undo entries."""
+        import omni.kit.commands
+
+        prim = stage.GetPrimAtPath(_PERSP)
+        if not prim:
+            raise RuntimeError(f"{_PERSP} not found")
+        xf = UsdGeom.Xformable(prim)
+        parent = xf.ComputeParentToWorldTransform(Usd.TimeCode.Default())
+        old_world = xf.ComputeLocalToWorldTransform(Usd.TimeCode.Default())
+        inv_parent = parent.GetInverse()
+        new_local = pose.matrix * inv_parent
+        vp = self._viewport_api()
+        ctx_name = vp.usd_context_name if vp is not None else ""
+        with Usd.EditContext(stage, stage.GetSessionLayer()):
+            omni.kit.commands.create(
+                "TransformPrimCommand", path=_PERSP, new_transform_matrix=new_local,
+                old_transform_matrix=old_world * inv_parent, time_code=Usd.TimeCode.Default(),
+                usd_context_name=ctx_name,
+            ).do()
+            cam = UsdGeom.Camera(prim)
+            cam.GetFocalLengthAttr().Set(pose.focal_length)
+            cam.GetHorizontalApertureAttr().Set(pose.h_aperture)
+            if set_coi:   # orbiting afterwards turns around the saved point (e.g. the store floor)
+                local_coi = pose.matrix.GetInverse().Transform(pose.coi)
+                attr = prim.GetAttribute("omni:kit:centerOfInterest")
+                if not attr:
+                    attr = prim.CreateAttribute("omni:kit:centerOfInterest", Sdf.ValueTypeNames.Vector3d)
+                attr.Set(Gf.Vec3d(*local_coi))
+
+    def _update_camera_ui(self):
+        if not self._cam_buttons:
+            return
+        busy = self._rig.busy
+        for name, btn in self._cam_buttons.items():
+            btn.enabled = not busy
+            btn.checked = name == self._rig.current
+        label = self._labels.get("camera_status")
+        if label is not None:
+            target = self._rig._glide[3] if busy else None
+            label.text = (f"Moving to {target} ..." if busy else
+                          f"Showing {self._rig.current} (moves are remembered)" if self._rig.current else
+                          "Free view - pick a camera")
+
     # ---------------------------------------------------------------- insights window
     def _build_window(self):
         self._window = ui.Window(_WINDOW_TITLE, width=400, height=760)
@@ -629,6 +769,12 @@ class DTHeatmap:
                     ui.Label("All numbers are PLACEHOLDER (simulated customers)",
                              style={"color": 0xFF8AA0B0, "font_size": 12})
                     L["status"] = ui.Label("", style={"color": 0xFF20B0FF, "font_size": 12})
+                    ui.Label("Cameras", style={"font_size": 15})
+                    with ui.HStack(height=26, spacing=6):
+                        for name in camera_rig.CAMERA_NAMES:
+                            self._cam_buttons[name] = ui.Button(name, clicked_fn=lambda n=name: self._on_camera(n))
+                        ui.Button("Reset cameras", clicked_fn=self._reset_cameras)
+                    L["camera_status"] = ui.Label("", style={"color": 0xFF8AA0B0, "font_size": 12})
                     for key, text in (("heat", "Heatmap"), ("customers", "Customers"), ("aisles", "Most visited aisles")):
                         with ui.HStack(height=22):
                             cb = ui.CheckBox(width=22)

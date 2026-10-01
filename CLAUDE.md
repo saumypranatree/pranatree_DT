@@ -16,7 +16,9 @@
 - `store_layout.py` - pxr only: reads fixtures, customer area, entrance from stage + dt_data.json -> StoreLayout.
 - `extension.py` - starts both on load (settings `panels_autostart`, `heatmap_autostart`), opens the stage on startup
   (`stage_path`, `open_stage_on_startup`), menu + window.
-- `paths.py` - repo-relative locations of data file and stage (no omni imports).
+- `camera_rig.py` - pure pxr: Camera 1 / 2 poses, glide (ease + slerp), lens fit, data/cameras.json (unit tested).
+  dt_heatmap.py drives /OmniverseKit_Persp with TransformPrimCommand inside a SESSION-layer EditContext.
+- `paths.py` - repo-relative locations of data file, stage and cameras.json (no omni imports).
 - `ui_builder.py` - window: "Show Info Panels" / "Show Heatmap" switches, data file path.
 
 ## Hard rules (learned from crashes in Isaac Sim 5.0)

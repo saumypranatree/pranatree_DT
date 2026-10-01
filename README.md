@@ -25,6 +25,7 @@ Window > Extensions > ☰ > Settings > Extension Search Paths and turn on AUTOLO
 ```
 exts/hover.extension.python/   the Isaac Sim extension (config/extension.toml, python module, docs)
 data/dt_data.json              placeholder data, keyed by prim path (hot-reloaded when saved)
+data/cameras.json              camera views remembered by the Store Insights camera buttons (created on first use)
 stage/                         the USD stage - NOT in git, downloaded by scripts/get_stage.sh
 scripts/run.sh                 start Isaac Sim with the extension
 scripts/get_stage.sh           download + unzip the stage from the GitHub release

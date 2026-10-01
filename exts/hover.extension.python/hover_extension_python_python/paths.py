@@ -33,3 +33,8 @@ def default_data_file() -> str:
 
 def default_stage() -> str:
     return _first_existing(REPO_STAGE, LEGACY_STAGE)
+
+
+def cameras_file() -> str:
+    """Remembered camera views (Store Insights camera buttons)."""
+    return os.path.join(REPO_ROOT, "data", "cameras.json")

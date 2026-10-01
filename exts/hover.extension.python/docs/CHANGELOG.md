@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.8.0] - 2026-10-01
+### Added
+- Cameras in Store Insights: "Camera 1" (view of /Root/Camera), "Camera 2" (top-down, 93.6 m above the store, lens
+  fitted so the building fills the viewport) and "Reset cameras". A button glides Kit's perspective camera to the
+  view in 1.5 s (smootherstep ease-in-out; position + lens linear, rotation slerp); clicks during a glide are
+  ignored; from the free view a glide to Camera 2 starts at Camera 1. The view you leave is remembered in
+  `data/cameras.json`. Only the session-layer camera /OmniverseKit_Persp moves - /Root/Camera and the USD file
+  are never changed.
+- `camera_rig.py` (pure pxr: poses, easing, interpolation, lens fit, remembered views) + `tests/test_camera_rig.py`.
+
 ## [1.7.0] - 2026-10-01
 ### Changed
 - In-scene mode is now the default ("Heatmap + customers inside the scene"): heat floor quad and customer discs are

@@ -1,0 +1,213 @@
+"""Two saved camera views with a smooth glide between them. Pure pxr (Gf) + json - no omni / Kit imports,
+so it is unit tested without Isaac Sim (tests/test_camera_rig.py); dt_heatmap.py does the Kit side.
+
+    Camera 1 = /Root/Camera of the stage (its pose + lens are read, the prim itself is never moved)
+    Camera 2 = top-down view 93.6 m above the store, lens fitted so the whole building fills the viewport
+
+The viewport always looks through Kit's own perspective camera; a camera button glides that camera
+(position, rotation, lens) to the saved view in TRANSITION_S seconds with an ease-in-out curve.
+The view you leave is remembered as that camera's new pose (data/cameras.json); "Reset cameras" forgets
+them. From the free view (no camera chosen yet) a glide always starts at Camera 1, as agreed.
+"""
+
+import json
+import math
+import os
+
+from pxr import Gf
+
+CAMERA_NAMES = ("Camera 1", "Camera 2")
+TRANSITION_S = 1.5
+FIT_MARGIN = 0.92             # Camera 2 lens: building fills 92 % of the view
+
+# Camera 2 default: world matrix given by the user (stage units = cm, USD row-vector convention)
+CAMERA2_MATRIX = Gf.Matrix4d(
+    (0.9999998629221643, 0.0005235987516549615, -3.695757214801018e-16, 0),
+    (-0.0005235474092232448, 0.9999018061095349, -0.014003715114223313, 0),
+    (-0.000007332327751969504, 0.014003713194624354, 0.9999019431739292, 0),
+    (6.062683748929963, 344.8624894572626, 9358.00702866411, 1),
+)
+DEFAULT_H_APERTURE = 20.955   # Kit default (mm)
+DEFAULT_FOCAL = 18.147
+
+
+class Pose:
+    """A camera view: world matrix (rotation + translation, no scale), lens and the point it orbits around."""
+
+    def __init__(self, matrix, focal_length=DEFAULT_FOCAL, h_aperture=DEFAULT_H_APERTURE, coi=None):
+        self.matrix = _clean(Gf.Matrix4d(matrix))
+        self.focal_length = float(focal_length)
+        self.h_aperture = float(h_aperture)
+        if coi is None:   # default: 10 m straight ahead
+            coi = self.position + self.forward * 1000.0
+        self.coi = Gf.Vec3d(*coi)
+
+    @property
+    def position(self):
+        return self.matrix.ExtractTranslation()
+
+    @property
+    def forward(self):
+        return self.matrix.TransformDir(Gf.Vec3d(0, 0, -1)).GetNormalized()
+
+    @property
+    def rotation(self):
+        return self.matrix.ExtractRotationQuat().GetNormalized()
+
+    def to_json(self):
+        return {"matrix": [self.matrix[r][c] for r in range(4) for c in range(4)],
+                "focal_length": self.focal_length, "horizontal_aperture": self.h_aperture,
+                "center_of_interest": list(self.coi)}
+
+    @classmethod
+    def from_json(cls, d):
+        m = d["matrix"]
+        return cls(Gf.Matrix4d(*[m[r * 4:(r + 1) * 4] for r in range(4)]), d["focal_length"],
+                   d["horizontal_aperture"], d.get("center_of_interest"))
+
+    def same_as(self, other, pos_tol=1.0, rot_tol_deg=0.1, lens_tol=0.01):
+        rot = math.degrees(_quat_angle(self.rotation, other.rotation))
+        return ((self.position - other.position).GetLength() <= pos_tol and rot <= rot_tol_deg
+                and abs(self.focal_length - other.focal_length) <= lens_tol
+                and abs(self.h_aperture - other.h_aperture) <= lens_tol)
+
+
+def _clean(m):
+    """Drop scale / shear: keep an orthonormal rotation + translation."""
+    t = m.ExtractTranslation()
+    q = m.ExtractRotationQuat().GetNormalized()
+    out = Gf.Matrix4d(1.0).SetRotate(q)
+    out.SetTranslateOnly(t)
+    return out
+
+
+def _quat_angle(a, b):
+    d = abs(a.GetReal() * b.GetReal() + Gf.Dot(a.GetImaginary(), b.GetImaginary()))
+    return 2.0 * math.acos(min(1.0, d))
+
+
+def ease(t):
+    """Smooth ease-in-out (smootherstep): starts and ends with zero speed and zero acceleration."""
+    t = max(0.0, min(1.0, t))
+    return t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+
+
+def interpolate(a, b, t):
+    """Pose between a (t=0) and b (t=1): position / lens / orbit point linear, rotation spherical (slerp)."""
+    k = ease(t)
+    qa, qb = a.rotation, b.rotation
+    if Gf.Dot(qa.GetImaginary(), qb.GetImaginary()) + qa.GetReal() * qb.GetReal() < 0:
+        qb = -qb   # shortest way round
+    q = Gf.Slerp(k, qa, qb)
+    m = Gf.Matrix4d(1.0).SetRotate(q.GetNormalized())
+    m.SetTranslateOnly(a.position + (b.position - a.position) * k)
+    return Pose(m, a.focal_length + (b.focal_length - a.focal_length) * k,
+                a.h_aperture + (b.h_aperture - a.h_aperture) * k, a.coi + (b.coi - a.coi) * k)
+
+
+def fit_focal(matrix, h_aperture, aspect, points, margin=FIT_MARGIN):
+    """Focal length (mm) at which all world `points` fit in a viewport of width/height `aspect`.
+    Kit keeps the horizontal aperture and derives the vertical one from the viewport aspect."""
+    inv = _clean(Gf.Matrix4d(matrix)).GetInverse()
+    sx = sy = 1e-9
+    for p in points:
+        c = inv.Transform(Gf.Vec3d(*p))
+        depth = -c[2]                      # cameras look down -Z
+        if depth <= 1e-6:
+            continue
+        sx = max(sx, abs(c[0]) / depth)
+        sy = max(sy, abs(c[1]) / depth)
+    v_aperture = h_aperture / max(aspect, 1e-6)
+    return margin * min(h_aperture / (2.0 * sx), v_aperture / (2.0 * sy))
+
+
+class CameraRig:
+    """Saved poses + the glide state. The Kit side reads/writes the real viewport camera."""
+
+    def __init__(self, json_path):
+        self.json_path = json_path
+        self.saved = self._load()          # name -> Pose (only views the user has moved)
+        self.defaults = {}                 # name -> Pose, computed from the stage
+        self.current = None                # camera currently shown (None = free view)
+        self._glide = None                 # (start Pose, target Pose, t0, name)
+
+    # ---------------------------------------------------------------- poses
+    def set_defaults(self, camera1, camera2):
+        self.defaults = {"Camera 1": camera1, "Camera 2": camera2}
+
+    def pose(self, name):
+        return self.saved.get(name) or self.defaults.get(name)
+
+    @property
+    def busy(self):
+        return self._glide is not None
+
+    # ---------------------------------------------------------------- user actions
+    def request(self, name, view, now):
+        """Camera button. `view` = pose the viewport shows right now. Returns False if ignored
+        (glide running, unknown camera, already there). The view being left is remembered first."""
+        if self.busy or name not in CAMERA_NAMES or self.pose(name) is None:
+            return False
+        if self.current == name:
+            return False
+        if self.current is not None:       # remember where the user left the previous camera
+            self.remember(self.current, view)
+            start = view
+        elif name == "Camera 1":
+            start = view                   # free view -> Camera 1: glide from what is on screen
+        else:
+            start = self.pose("Camera 1")  # free view -> Camera 2: always starts at Camera 1 (agreed)
+        self._glide = (start, self.pose(name), now, name)
+        return True
+
+    def remember(self, name, view):
+        if view is not None and not (self.pose(name) and self.pose(name).same_as(view)):
+            self.saved[name] = view
+            self._save()
+
+    def reset(self):
+        """Forget every remembered view; the next glide goes to the default poses."""
+        self.saved = {}
+        self._save()
+        self._glide = None
+        self.current = None
+
+    def cancel(self):
+        self._glide = None
+
+    def update(self, now):
+        """Per frame: the pose to show (or None when not gliding) and whether the glide just finished."""
+        if self._glide is None:
+            return None, False
+        start, target, t0, name = self._glide
+        t = (now - t0) / TRANSITION_S
+        if t >= 1.0:
+            self._glide = None
+            self.current = name
+            return target, True
+        return interpolate(start, target, t), False
+
+    # ---------------------------------------------------------------- file
+    def _load(self):
+        try:
+            with open(self.json_path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            return {n: Pose.from_json(d) for n, d in data.get("cameras", {}).items() if n in CAMERA_NAMES}
+        except (OSError, ValueError, KeyError, TypeError):
+            return {}
+
+    def _save(self):
+        data = {
+            "_readme": "Camera views remembered by the hover.extension.python Store Insights window (stage units = cm). "
+                       "Delete an entry (or press 'Reset cameras') to go back to the default view.",
+            "cameras": {n: p.to_json() for n, p in sorted(self.saved.items())},
+        }
+        tmp = self.json_path + ".tmp"
+        try:
+            os.makedirs(os.path.dirname(self.json_path), exist_ok=True)
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=2)
+                f.write("\n")
+            os.replace(tmp, self.json_path)   # atomic: never a half-written file
+        except OSError:
+            pass
