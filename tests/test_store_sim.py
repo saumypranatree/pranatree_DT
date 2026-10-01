@@ -3,6 +3,7 @@
 Run:  ./scripts/kit_python.sh -m unittest discover -s tests -v
 """
 
+import math
 import os
 import sys
 import unittest
@@ -122,6 +123,66 @@ class ShopSimTest(unittest.TestCase):
     def test_kinds_mix(self):
         sim, _, _ = self.run_sim(1800, seed=11)
         self.assertEqual(set(sim.kinds()) | {"cart", "basket"}, {"cart", "basket"})
+
+
+class MovementTest(unittest.TestCase):
+    """Real walking pace, gentle stops, smooth turning, straight paths that stay on the floor."""
+
+    def setUp(self):
+        _, self.grid, dests, checkouts = small_store()
+        self.sim = store_sim.ShopSim(self.grid, dests, checkouts, num_customers=10, seed=5)
+
+    def test_speed_and_turn_limits(self):
+        dt = 0.1
+        max_turn = math.radians(store_sim.TURN_RATE_DPS) * dt + 1e-6
+        prev = {c.id: (c.pos, c.heading) for c in self.sim.customers}
+        for _ in range(3000):                       # 5 simulated minutes
+            self.sim.step(dt)
+            for c in self.sim.customers:
+                if c.id in prev:
+                    (pa, pb), h = prev[c.id]
+                    moved = math.hypot(c.pos[0] - pa, c.pos[1] - pb) / U
+                    self.assertLessEqual(moved, store_sim.WALK_SPEED_MPS[c.kind] * dt * 1.001)
+                    self.assertLessEqual(abs(store_sim._angle_diff(c.heading, h)), max_turn)
+            prev = {c.id: (c.pos, c.heading) for c in self.sim.customers}
+
+    def test_eases_in(self):
+        """Nobody jumps to full speed: speed grows by at most ACCEL_MPS2 * dt per step."""
+        dt = 0.1
+        last = {c.id: c.speed for c in self.sim.customers}
+        for _ in range(600):
+            self.sim.step(dt)
+            for c in self.sim.customers:
+                if c.id in last:
+                    self.assertLessEqual(c.speed - last[c.id], store_sim.ACCEL_MPS2 * U * dt + 1e-6)
+            last = {c.id: c.speed for c in self.sim.customers}
+
+    def test_straight_paths_stay_on_floor(self):
+        g = self.grid
+        for c in self.sim.customers:
+            pts = [c.pos] + list(c.waypoints)
+            for p, q in zip(pts, pts[1:]):
+                self.assertTrue(g.line_clear(p, q, 0.0), (p, q))
+
+    def test_astar_matches_bfs_length(self):
+        """A* returns a shortest path: same length as a plain breadth-first search."""
+        g = self.grid
+        cells = [tuple(c) for c in np.argwhere(g.walkable)]
+        rng = np.random.default_rng(1)
+        for _ in range(20):
+            s, t = (cells[k] for k in rng.choice(len(cells), 2, replace=False))
+            dist = {s: 0}
+            q = [s]
+            while q:
+                a, b = q.pop(0)
+                for n in ((a + 1, b), (a - 1, b), (a, b + 1), (a, b - 1)):
+                    if 0 <= n[0] < g.nx and 0 <= n[1] < g.ny and g.walkable[n] and n not in dist:
+                        dist[n] = dist[(a, b)] + 1
+                        q.append(n)
+            route = g.path(s, t)
+            self.assertEqual(route is None, t not in dist)
+            if route is not None:
+                self.assertEqual(len(route), dist[t])
 
 
 class HeatImageTest(unittest.TestCase):

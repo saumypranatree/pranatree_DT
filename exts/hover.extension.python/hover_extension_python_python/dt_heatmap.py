@@ -3,7 +3,9 @@ Digital Twin - Customer Heatmap (placeholder data)  -  Isaac Sim 5.0.0 (Kit 107)
 Part of the hover.extension.python extension.
 
 What it shows
-    * Placeholder customers (blue squares) shopping on the store's customer floor.
+    * Placeholder customers shopping on the store's customer floor: round dots lying on the floor
+      (blue = cart, purple = basket) with a white notch pointing where they walk; they move at real
+      walking pace and turn smoothly.
     * A floor heatmap built from where those customers walk and stop:
       green = few people, yellow = medium, red = most people. Floor nobody uses stays clear.
     * The TOP_AISLES_MARKED most visited shelf aisles outlined on the floor with a label.
@@ -25,6 +27,7 @@ are removed by stop().
 
 import builtins
 import json
+import math
 import time
 
 import carb
@@ -45,9 +48,9 @@ from .store_sim import heat_color
 DATA_FILE = default_data_file()  # <repo>/data/dt_data.json
 HEATMAP_MODE = "overlay"      # "overlay": see-through colours drawn over the viewport (default)
                               # "usd": a coloured floor mesh in the scene (hidden behind shelves, visible in renders)
-SIM_SPEED = 2.0               # simulated seconds per real second
+SIM_SPEED = 1.0               # simulated seconds per real second (1 = real time, customers walk at real pace)
 PREWARM_S = 3600              # simulate this many seconds at start so the heatmap is filled immediately
-PREWARM_CHUNK_S = 60          # ... spread over frames (this many simulated seconds per frame) - no UI freeze
+PREWARM_CHUNK_S = 30          # ... spread over frames (this many simulated seconds per frame) - no UI freeze
 HEAT_REDRAW_S = 2.0           # how often the heat image is recomputed and uploaded (one small texture)
 HEAT_FLIP_V = False           # True if the heat image shows up mirrored north <-> south on the floor
 HEAT_TEXTURE = "dt_heatmap"   # in-scene mode: material texture "dynamic://dt_heatmap" (lives in memory)
@@ -55,6 +58,8 @@ LABEL_REDRAW_S = 5.0          # how often the most-visited-aisle labels are chec
 TOP_AISLES_MARKED = 3
 HEAT_LIFT_M = 0.03            # heatmap height above the floor
 LAYOUT_SCALE = 2.0            # same screen-space correction as dt_info_panels.py
+DOT_RADIUS_M = {"cart": 0.35, "basket": 0.24}   # customer dots, lying flat on the floor
+DOT_LIFT_M = 0.06             # dots just above the heatmap
 DEBUG = False
 
 _GLOBAL_HANDLE = "_dt_heatmap_instance"
@@ -84,7 +89,7 @@ def _rgba(hex_rgb, alpha=255):
 C_BG = _rgba("#15181C", 235)
 C_TEXT = _rgba("#E8ECF1")
 C_MUTED = _rgba("#8A94A3")
-C_CUSTOMER = _rgba("#2F7BFF")
+C_CUSTOMER = {"cart": _rgba("#2F7BFF"), "basket": _rgba("#A35CFF")}
 C_WHITE = _rgba("#FFFFFF")
 
 
@@ -141,7 +146,6 @@ class DTHeatmap:
         self._last_real = None
         self._last_heat = 0.0
         self._last_label_check = 0.0
-        self._last_points = 0.0
         self._last_window = 0.0
         self._last_err = 0.0
 
@@ -242,8 +246,7 @@ class DTHeatmap:
         if now - self._last_label_check > LABEL_REDRAW_S:
             self._last_label_check = now
             self._redraw_labels()
-        if self._show["customers"] and now - self._last_points > 0.05:
-            self._last_points = now
+        if self._show["customers"]:
             self._move_points()
         if now - self._last_window > 1.0:
             self._last_window = now
@@ -302,27 +305,49 @@ class DTHeatmap:
         self._heat_dirty, self._last_labels = True, None
 
     def _customer_pos(self, c):
-        return self.lay.world(c.pos[0], c.pos[1], 1.0)  # marker at about chest height
+        return self.lay.world(c.pos[0], c.pos[1], DOT_LIFT_M)
+
+    def _rotation(self, heading):
+        """Matrix turning the dot's notch (+x) to `heading` around the stage's up axis."""
+        a0, a1, up = self.lay.axes
+        if up == 2:   # Z-up: heading measured in the XY plane
+            return sc.Matrix44.get_rotation_matrix(0, 0, heading)
+        return sc.Matrix44.get_rotation_matrix(0, -heading, 0)   # Y-up: floor is XZ, a1 = Z
 
     def _build_markers(self):
-        """One marker per customer slot, created once; afterwards only their transforms move."""
+        """One dot per customer slot, created once; afterwards only position, rotation and colour change.
+        Flat on the floor in world space (sc.Arc), so it shrinks with distance like a real object and the
+        notch shows the walking direction. (sc.Points gave random colours in Isaac Sim 5.0.)"""
         self._cust_xf.clear()
         self._markers = []
+        axis = 2 if self.lay.axes[2] == 2 else 1   # circle plane perpendicular to the up axis
+        u = self.lay.units_per_m
         with self._cust_xf:
             for c in self.sim.customers:
-                # Small screen-space squares. (sc.Points gave random colours in Isaac Sim 5.0.)
-                xf = sc.Transform(transform=sc.Matrix44.get_translation_matrix(*self._customer_pos(c)))
-                with xf:
-                    with sc.Transform(look_at=sc.Transform.LookAt.CAMERA):
-                        with sc.Transform(scale_to=sc.Space.SCREEN):
-                            sc.Rectangle(width=12 * LAYOUT_SCALE, height=12 * LAYOUT_SCALE, color=C_CUSTOMER)
-                            sc.Rectangle(width=12 * LAYOUT_SCALE, height=12 * LAYOUT_SCALE, color=C_WHITE,
-                                         wireframe=True, thickness=1.5)
-                self._markers.append(xf)
+                r = DOT_RADIUS_M[c.kind] * u
+                move = sc.Transform(transform=sc.Matrix44.get_translation_matrix(*self._customer_pos(c)))
+                with move:
+                    turn = sc.Transform(transform=self._rotation(c.heading))
+                    with turn:
+                        fill = sc.Arc(r, axis=axis, begin=-math.pi, end=math.pi, color=C_CUSTOMER[c.kind], wireframe=False,
+                                      tesselation=24)
+                        ring = sc.Arc(r, axis=axis, begin=-math.pi, end=math.pi, color=C_WHITE, wireframe=True,
+                                      thickness=1.5, tesselation=24)
+                        notch = sc.Line([0.2 * r, 0, 0], [r, 0, 0], color=C_WHITE, thickness=3)
+                self._markers.append({"move": move, "turn": turn, "fill": fill, "ring": ring, "notch": notch,
+                                      "kind": c.kind})
 
     def _move_points(self):
-        for xf, c in zip(self._markers, self.sim.customers):
-            xf.transform = sc.Matrix44.get_translation_matrix(*self._customer_pos(c))
+        u = self.lay.units_per_m
+        for m, c in zip(self._markers, self.sim.customers):
+            m["move"].transform = sc.Matrix44.get_translation_matrix(*self._customer_pos(c))
+            m["turn"].transform = self._rotation(c.heading)
+            if m["kind"] != c.kind:   # this slot got a new customer with the other kind
+                r = DOT_RADIUS_M[c.kind] * u
+                m["fill"].color = C_CUSTOMER[c.kind]
+                m["fill"].radius = m["ring"].radius = r
+                m["notch"].start, m["notch"].end = [0.2 * r, 0, 0], [r, 0, 0]
+                m["kind"] = c.kind
 
     def _redraw_heat(self, stage):
         """Recompute the smooth heat image and upload it to the overlay image or the in-scene texture."""
@@ -508,6 +533,11 @@ class DTHeatmap:
                     ui.Label("Best-selling products (units)", style={"font_size": 15})
                     L["products"] = [self._bar_row() for _ in range(8)]
                     ui.Spacer(height=6)
+                    with ui.HStack(height=16):
+                        ui.Label("Customers:", width=72, style={"font_size": 12})
+                        for kind, text in (("cart", " cart   "), ("basket", " basket")):
+                            ui.Circle(width=12, height=12, style={"background_color": C_CUSTOMER[kind]})
+                            ui.Label(text, width=0, style={"font_size": 12})
                     with ui.HStack(height=16):
                         ui.Label("Heat:", width=40, style={"font_size": 12})
                         ui.Label("low ", width=0, style={"font_size": 12})

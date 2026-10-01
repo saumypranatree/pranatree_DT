@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.6.0] - 2026-10-01
+### Changed
+- Customers are round dots lying flat on the floor (`sc.Arc`; blue = cart 0.35 m, purple = basket 0.24 m) with a
+  white notch pointing where they walk, instead of screen-space squares. Created once, moved every frame.
+- Real-time movement (`SIM_SPEED` 1.0): carts 0.8 m/s, baskets 1.0 m/s; customers ease in (0.5 m/s²), slow down
+  before stopping and in sharp turns, and turn smoothly (max 180°/s).
+- Paths are straightened (line of sight with 0.2 m clearance), so customers walk diagonally across open floor
+  instead of grid zig-zags; path search is A* (same shortest paths, faster).
+- Store Insights: customer legend (cart / basket colours).
+
 ## [1.5.0] - 2026-10-01
 ### Changed
 - Smooth heatmap: one soft image (`store_sim.heat_image`, ~1 m gaussian blur, normalised over the customer floor,

@@ -8,6 +8,7 @@ where they walk (x1) and stand (x2), so the heatmap only shows floor that simula
 """
 
 import collections
+import heapq
 import math
 import random
 import re
@@ -19,7 +20,12 @@ NUM_CUSTOMERS = 30
 CELL_M = 0.5                  # heatmap / walking grid cell size
 FIXTURE_PAD_M = 0.15          # clearance kept around fixtures and obstacles
 ACCESS_REACH_M = 1.2          # floor within this distance of a fixture counts as "at" the fixture
-WALK_SPEED_MPS = {"cart": 0.9, "basket": 1.0}
+WALK_SPEED_MPS = {"cart": 0.8, "basket": 1.0}   # real walking pace (pushing a cart is slower)
+ACCEL_MPS2 = 0.5              # speeding up / slowing down: customers ease in and stop gently
+MIN_SPEED_MPS = 0.15          # never slower than this while walking (always arrives)
+TURN_RATE_DPS = 180.0         # how fast a customer turns to face the walking direction
+SHARP_TURN_DEG = 70.0         # turning more than this -> slow down while turning
+PATH_CLEARANCE_M = 0.2        # straightened paths keep this distance from blocked floor
 BASKET_SHARE = 0.4            # share of customers with a basket instead of a cart
 STOPS_PER_TRIP = (3, 8)       # destinations visited before going to the checkout
 DWELL_S = {"aisle": (10.0, 45.0), "fridge": (8.0, 25.0), "produce": (10.0, 35.0),
@@ -43,6 +49,16 @@ ZONE_OF_KIND = {"shelf": "aisle", "wall_fridge": "fridge", "fridge": "fridge", "
 ZONE_TITLES = {"aisle": "Shelf aisles", "fridge": "Fridges", "produce": "Produce", "bakery": "Bakery",
                "vending": "Vending", "checkout": "Checkout"}
 _SHELF_RE = re.compile(r"SM_Shelf_(\d+)([A-Za-z]*)$")
+
+
+def _wrap(a):
+    """Angle -> (-pi, pi]."""
+    return (a + math.pi) % (2.0 * math.pi) - math.pi
+
+
+def _angle_diff(a, b):
+    """Signed smallest rotation from b to a."""
+    return _wrap(a - b)
 
 
 def _pretty(name):
@@ -235,25 +251,71 @@ class StoreGrid:
                  (self.gb >= rect[1] - reach) & (self.gb <= rect[3] + reach) & self.walkable
         return [(int(i), int(j)) for i, j in np.argwhere(inside)]
 
+    def walkable_at(self, pa, pb):
+        i = int((pa - self.b[0]) / self.cell)
+        j = int((pb - self.b[1]) / self.cell)
+        return 0 <= i < self.nx and 0 <= j < self.ny and bool(self.walkable[i, j])
+
+    def line_clear(self, p, q, clearance):
+        """True if the straight line p -> q stays on walkable floor, with `clearance` on both sides
+        (centre line + two side lines sampled every half cell, checked in one numpy operation)."""
+        da, db = q[0] - p[0], q[1] - p[1]
+        d = math.hypot(da, db)
+        if d < 1e-9:
+            return self.walkable_at(*p)
+        na, nb = -db / d * clearance, da / d * clearance   # sideways offset
+        f = np.linspace(0.0, 1.0, max(2, int(d / (self.cell * 0.5)) + 2))
+        a = p[0] + da * f
+        b = p[1] + db * f
+        a = np.concatenate((a, a + na, a - na))
+        b = np.concatenate((b, b + nb, b - nb))
+        i = np.floor((a - self.b[0]) / self.cell).astype(int)
+        j = np.floor((b - self.b[1]) / self.cell).astype(int)
+        if i.min() < 0 or j.min() < 0 or i.max() >= self.nx or j.max() >= self.ny:
+            return False
+        return bool(self.walkable[i, j].all())
+
+    def straighten(self, start, points, clearance):
+        """String pulling: drop waypoints that can be skipped with a clear straight line, so customers walk
+        diagonally across open floor instead of in grid zig-zags. One forward pass (linear in path length)."""
+        out, cur = [], start
+        for k in range(len(points) - 1):
+            if not self.line_clear(cur, points[k + 1], clearance):   # can't see past point k -> keep it
+                out.append(points[k])
+                cur = points[k]
+        if points:
+            out.append(points[-1])
+        return out
+
     def path(self, start, goal):
-        """4-connected BFS on walkable cells; returns list of cells (without start) or None."""
+        """Shortest 4-connected path on walkable cells (A* with Manhattan distance - same result as a
+        breadth-first search, far fewer cells explored). Returns cells without start, or None."""
         if start == goal:
             return []
+        w = getattr(self, "_walk_rows", None)
+        if w is None or len(w) != self.nx:
+            w = self._walk_rows = self.walkable.tolist()   # plain lists: much faster to index than numpy
+        if not w[goal[0]][goal[1]]:
+            return None
+        gi, gj = goal
         prev = {start: None}
-        dq = collections.deque([start])
-        w = self.walkable
-        while dq:
-            a, b = dq.popleft()
-            for da, db in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                n = (a + da, b + db)
-                if 0 <= n[0] < self.nx and 0 <= n[1] < self.ny and w[n] and n not in prev:
-                    prev[n] = (a, b)
-                    if n == goal:
-                        out = [n]
-                        while prev[out[-1]] != start:
-                            out.append(prev[out[-1]])
-                        return out[::-1]
-                    dq.append(n)
+        cost = {start: 0}
+        heap = [(abs(start[0] - gi) + abs(start[1] - gj), 0, start)]
+        while heap:
+            _, g, cur = heapq.heappop(heap)
+            if cur == goal:
+                out = [cur]
+                while prev[out[-1]] != start:
+                    out.append(prev[out[-1]])
+                return out[::-1]
+            if g > cost[cur]:
+                continue
+            a, b = cur
+            for n in ((a + 1, b), (a - 1, b), (a, b + 1), (a, b - 1)):
+                if 0 <= n[0] < self.nx and 0 <= n[1] < self.ny and w[n[0]][n[1]] and g + 1 < cost.get(n, 1 << 30):
+                    cost[n] = g + 1
+                    prev[n] = cur
+                    heapq.heappush(heap, (g + 1 + abs(n[0] - gi) + abs(n[1] - gj), g + 1, n))
         return None
 
 
@@ -314,6 +376,8 @@ class Customer:
         self.checkout = None
         self.slot = None            # queue cell currently walked to / stood on
         self.queued_at = 0.0
+        self.speed = 0.0            # current walking speed, stage units / s
+        self.heading = 0.0          # facing direction, radians (0 = +a axis, counter-clockwise)
 
 
 class ShopSim:
@@ -383,13 +447,24 @@ class ShopSim:
         c = Customer(self._next_id, kind, self._jitter(self.g.center_of(*cell)), entered)
         c.plan = plan
         self._next(c)
+        if c.waypoints:
+            c.heading = math.atan2(c.waypoints[0][1] - c.pos[1], c.waypoints[0][0] - c.pos[0])
+        else:
+            c.heading = self.rng.uniform(-math.pi, math.pi)
         return c
 
     def _route(self, c, goal):
         route = self.g.path(self.g.cell_of(*c.pos), goal)
         if route is None:
             return False
-        c.waypoints = [self._jitter(self.g.center_of(*cell)) for cell in route]
+        if not route:
+            c.waypoints = []
+            return True
+        points = [self.g.center_of(*cell) for cell in route]
+        end = self._jitter(points[-1])
+        if self.g.walkable_at(*end):
+            points[-1] = end
+        c.waypoints = self.g.straighten(c.pos, points, PATH_CLEARANCE_M * self.g.u)
         return True
 
     def _next(self, c):
@@ -462,9 +537,32 @@ class ShopSim:
                 else:
                     self._next(c)
                 continue
-            self._move(c, WALK_SPEED_MPS[c.kind] * self.g.u * dt)
+            self._move(c, dt)
 
-    def _move(self, c, dist):
+    def _move(self, c, dt):
+        """Walk along the waypoints: ease in, slow down before the last waypoint and in sharp turns,
+        turn smoothly (heading is what the viewport shows; the position follows the path exactly)."""
+        if not c.waypoints:
+            c.speed = 0.0
+            return
+        u = self.g.u
+        ta, tb = c.waypoints[0]
+        want = math.atan2(tb - c.pos[1], ta - c.pos[0])
+        turn = _angle_diff(want, c.heading)
+        remaining = math.hypot(ta - c.pos[0], tb - c.pos[1])
+        prev = c.waypoints[0]
+        for w in c.waypoints[1:]:
+            remaining += math.hypot(w[0] - prev[0], w[1] - prev[1])
+            prev = w
+        target = min(WALK_SPEED_MPS[c.kind] * u, math.sqrt(2.0 * ACCEL_MPS2 * u * remaining))
+        if abs(math.degrees(turn)) > SHARP_TURN_DEG:
+            target *= 0.35
+        target = max(target, MIN_SPEED_MPS * u)
+        step = ACCEL_MPS2 * u * dt
+        c.speed = min(max(target, c.speed - 2.0 * step), c.speed + step)
+        c.heading = _wrap(c.heading + max(-1.0, min(1.0, turn / max(math.radians(TURN_RATE_DPS) * dt, 1e-9)))
+                          * math.radians(TURN_RATE_DPS) * dt)
+        dist = c.speed * dt
         while dist > 0 and c.waypoints:
             ta, tb = c.waypoints[0]
             da, db = ta - c.pos[0], tb - c.pos[1]
@@ -476,6 +574,8 @@ class ShopSim:
             else:
                 c.pos = (c.pos[0] + da / d * dist, c.pos[1] + db / d * dist)
                 dist = 0
+        if not c.waypoints:
+            c.speed = 0.0
 
     def _arrive(self, c):
         d = c.target

@@ -23,6 +23,7 @@
 - Do NOT use `sc.Widget` (GPU texture per widget -> descriptor pool exhaustion crash),
   `sc.Points` (random colours) or `sc.PolygonMesh` (segfault). Use sc.Rectangle / sc.Label / sc.Line.
   The heatmap uses ONE `sc.Image` with a `ui.ByteImageProvider`, created once and only re-uploaded (not re-created).
+  Customer dots are `sc.Arc` (filled + ring) + `sc.Line` notch, created once per slot; only transforms/colours change.
 - Screen-space shapes render at half the size of sc.Label text -> multiply geometry by `LAYOUT_SCALE = 2.0`.
 - Hover uses carb.input polling + `viewport_api.request_query()`; omni.ui mouse-move needs a pressed button.
 - Nothing is written to the user's USD; overlays live in the viewport or the session layer.
