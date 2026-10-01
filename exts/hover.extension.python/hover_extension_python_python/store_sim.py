@@ -530,6 +530,8 @@ HEAT_BLUR_M = 1.0             # softness of the heat blobs (gaussian sigma)
 HEAT_EDGE_M = 0.2             # soft edge where the customer floor meets fixtures / walls
 HEAT_FADE = (0.03, 0.40)      # opacity ramps up between these heat levels -> quiet floor fades to nothing
 HEAT_MAX_ALPHA = 0.75
+HEAT_FLOOR_TINT = (1.0, 1.0, 1.0)  # whole customer floor gets this very faint tint, so the heatmap visibly
+HEAT_FLOOR_ALPHA = 0.14            # covers the store even where nobody walks (0 = off)
 HEAT_IMAGE_PX_PER_CELL = 4    # image resolution: 4 px per 0.5 m cell = 12.5 cm per pixel
 
 
@@ -588,7 +590,8 @@ def heat_image(grid, heat, px_per_cell=HEAT_IMAGE_PX_PER_CELL, blur_m=HEAT_BLUR_
     """Raw heat per cell -> smooth RGBA image (uint8, rows x cols x 4) covering the grid bounds.
     Row 0 is the max-b edge ("north up"), column 0 the min-a edge. Heat is blurred only over walkable
     floor (normalised convolution, so it does not fade next to shelves), upsampled smoothly and cut out
-    of fixtures and staff areas with a soft edge. Opacity grows with traffic: no hard borders anywhere.
+    of fixtures and staff areas with a soft edge. Opacity grows with traffic; floor without traffic keeps
+    a very faint HEAT_FLOOR_TINT, so the heatmap visibly covers the whole customer floor. No hard borders.
     The wide blur runs at grid resolution, so one image costs only a few milliseconds."""
     walk = grid.walkable.T[::-1, :].astype(np.float64)          # (rows = ny, cols = nx), north up
     h = np.where(grid.walkable, heat, 0.0).T[::-1, :]
@@ -605,9 +608,14 @@ def heat_image(grid, heat, px_per_cell=HEAT_IMAGE_PX_PER_CELL, blur_m=HEAT_BLUR_
     vals = t[walk_px & (t > 0)]
     ref = np.percentile(vals, 97) if len(vals) else 1.0
     t = np.clip(t / max(ref, 1e-9), 0.0, 1.0)
-    alpha = HEAT_MAX_ALPHA * _smoothstep(HEAT_FADE[0], HEAT_FADE[1], t) * inside
+    a_heat = HEAT_MAX_ALPHA * _smoothstep(HEAT_FADE[0], HEAT_FADE[1], t) * inside
+    a_floor = HEAT_FLOOR_ALPHA * inside
+    # heat composited over the faint floor tint ("over" operator, straight alpha): smooth hand-over, no edges
+    alpha = a_heat + a_floor * (1.0 - a_heat)
+    w_heat = a_heat / np.maximum(alpha, 1e-6)
+    rgb = _heat_colors(t) * w_heat[..., None] + np.asarray(HEAT_FLOOR_TINT) * (1.0 - w_heat)[..., None]
     rgba = np.empty(t.shape + (4,), dtype=np.uint8)
-    rgba[..., :3] = np.round(_heat_colors(t) * 255.0)
+    rgba[..., :3] = np.round(rgb * 255.0)
     rgba[..., 3] = np.round(alpha * 255.0)
     return rgba
 

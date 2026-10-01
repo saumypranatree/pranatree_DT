@@ -136,9 +136,14 @@ class HeatImageTest(unittest.TestCase):
         self.assertEqual(img.shape, (grid.ny * px, grid.nx * px, 4))
         self.assertEqual(img.dtype, np.uint8)
 
-    def test_no_heat_no_colour(self):
+    def test_no_heat_faint_floor_tint(self):
+        """No traffic anywhere: the customer floor is only the faint tint, nothing more."""
         _, img = self.image(lambda g: 0.0)
-        self.assertEqual(int(img[..., 3].max()), 0)
+        expected = round(store_sim.HEAT_FLOOR_ALPHA * 255)
+        self.assertEqual(int(img[..., 3].max()), expected)
+        tinted = img[..., 3] == expected
+        self.assertTrue(tinted.any())
+        np.testing.assert_array_equal(img[tinted][0, :3], np.round(np.asarray(store_sim.HEAT_FLOOR_TINT) * 255))
 
     def test_transparent_on_fixtures(self):
         grid, img = self.image(lambda g: 1.0)

@@ -9,6 +9,8 @@
   in the session layer with an OmniPBR material reading the in-memory texture `dynamic://dt_heatmap`
   (RTX fractional cutout opacity is switched on while that mode is active and restored afterwards).
   Updates only upload pixels (~8 ms every 2 s); nothing is rebuilt and nothing is written to USD.
+- Customer floor without traffic keeps a very faint white tint (`HEAT_FLOOR_TINT` / `HEAT_FLOOR_ALPHA` = 0.14),
+  so the heatmap visibly covers the whole store; heat blends into it without an edge.
 
 ## [1.4.0] - 2026-10-01
 ### Changed
