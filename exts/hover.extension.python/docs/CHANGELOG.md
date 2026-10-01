@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.5.0] - 2026-10-01
+### Changed
+- Smooth heatmap: one soft image (`store_sim.heat_image`, ~1 m gaussian blur, normalised over the customer floor,
+  soft 0.2 m edge at fixtures / walls) instead of ~500 square tiles. Colour scale blue -> cyan -> green -> yellow
+  -> red; opacity grows with traffic, so quiet floor fades out and there are no hard edges.
+- Overlay mode draws it with one `sc.Image` + `ui.ByteImageProvider`; "inside the scene" mode uses one floor quad
+  in the session layer with an OmniPBR material reading the in-memory texture `dynamic://dt_heatmap`
+  (RTX fractional cutout opacity is switched on while that mode is active and restored afterwards).
+  Updates only upload pixels (~8 ms every 2 s); nothing is rebuilt and nothing is written to USD.
+
 ## [1.4.0] - 2026-10-01
 ### Changed
 - Heatmap covers the whole customer floor (`heatmap.customer_area` in dt_data.json): bakery front, checkout and

@@ -522,72 +522,94 @@ class ShopSim:
         return self.trip_sum / self.trip_count if self.trip_count else 0.0
 
 
-# ------------------------------------------------------------------ heat drawing helpers
-HEAT_LEVELS = 8
-OVERLAY_BLOCK = 2   # overlay drawn in blocks of 2x2 cells (1 m) to keep the rectangle count low
+# ------------------------------------------------------------------ smooth heat image
+# Colour scale (classic retail heatmap): blue -> cyan -> green -> yellow -> red
+HEAT_STOPS = [(0.00, (0.10, 0.30, 1.00)), (0.25, (0.00, 0.85, 1.00)), (0.50, (0.20, 0.90, 0.25)),
+              (0.75, (1.00, 0.90, 0.10)), (1.00, (1.00, 0.15, 0.10))]
+HEAT_BLUR_M = 1.0             # softness of the heat blobs (gaussian sigma)
+HEAT_EDGE_M = 0.2             # soft edge where the customer floor meets fixtures / walls
+HEAT_FADE = (0.03, 0.40)      # opacity ramps up between these heat levels -> quiet floor fades to nothing
+HEAT_MAX_ALPHA = 0.75
+HEAT_IMAGE_PX_PER_CELL = 4    # image resolution: 4 px per 0.5 m cell = 12.5 cm per pixel
 
 
 def heat_color(t):
-    """0..1 -> (r, g, b): green (low) -> yellow -> red (high)."""
-    t = max(0.0, min(1.0, t))
-    if t < 0.5:
-        k = t / 0.5
-        return (0.15 + 0.85 * k, 0.80 + 0.05 * k, 0.25 - 0.15 * k)
-    k = (t - 0.5) / 0.5
-    return (1.0 - 0.05 * k, 0.85 - 0.70 * k, 0.10)
+    """0..1 -> (r, g, b) on the HEAT_STOPS scale."""
+    t = max(0.0, min(1.0, float(t)))
+    for (t0, c0), (t1, c1) in zip(HEAT_STOPS, HEAT_STOPS[1:]):
+        if t <= t1:
+            k = (t - t0) / (t1 - t0)
+            return tuple(a + (b - a) * k for a, b in zip(c0, c1))
+    return HEAT_STOPS[-1][1]
 
 
-def heat_strips(grid, t, eps=0.04, block=OVERLAY_BLOCK):
-    """Average heat over block x block cells, then merge neighbouring blocks of the same colour level
-    into strips. Returns [(i_start, i_end, j, level)] in block units (block size = grid.cell * block)."""
-    nx, ny = int(math.ceil(grid.nx / block)), int(math.ceil(grid.ny / block))
-    tp = np.zeros((nx * block, ny * block))
-    wp = np.zeros((nx * block, ny * block))
-    tp[:grid.nx, :grid.ny] = t * grid.walkable
-    wp[:grid.nx, :grid.ny] = grid.walkable
-    tb = tp.reshape(nx, block, ny, block).sum(axis=(1, 3))
-    wb = wp.reshape(nx, block, ny, block).sum(axis=(1, 3))
-    tb = np.where(wb > 0, tb / np.maximum(wb, 1), 0.0)
-    show = (wb >= block * block / 2.0) & (tb > eps)   # mostly walkable blocks only
-    lv = np.minimum((tb * HEAT_LEVELS).astype(int), HEAT_LEVELS - 1)
-    out = []
-    for j in range(ny):
-        i = 0
-        while i < nx:
-            if not show[i, j]:
-                i += 1
-                continue
-            k = i
-            while k + 1 < nx and show[k + 1, j] and lv[k + 1, j] == lv[i, j]:
-                k += 1
-            out.append((i, k, j, int(lv[i, j])))
-            i = k + 1
-    return out
+def _heat_colors(t):
+    """Vectorised heat_color: array of 0..1 -> (..., 3) floats."""
+    xs = [s[0] for s in HEAT_STOPS]
+    return np.stack([np.interp(t, xs, [s[1][k] for s in HEAT_STOPS]) for k in range(3)], axis=-1)
 
 
-def heat_quads(grid, t, eps=0.04):
-    """Vertex-shared quad mesh over walkable cells with heat. Returns positions2d, vertex t, counts, indices."""
-    nx, ny = grid.nx, grid.ny
-    vt = np.zeros((nx + 1, ny + 1))
-    vn = np.zeros((nx + 1, ny + 1))
-    w = grid.walkable.astype(float)
-    for di in (0, 1):
-        for dj in (0, 1):
-            vt[di:di + nx, dj:dj + ny] += t * w
-            vn[di:di + nx, dj:dj + ny] += w
-    vt = np.where(vn > 0, vt / np.maximum(vn, 1), 0.0)
-    cells = np.argwhere(grid.walkable & (t > eps))
-    vid = {}
-    pos, vals, idx = [], [], []
-    for i, j in cells:
-        for a, b in ((i, j), (i + 1, j), (i + 1, j + 1), (i, j + 1)):
-            key = (a, b)
-            if key not in vid:
-                vid[key] = len(pos)
-                pos.append((grid.b[0] + a * grid.cell, grid.b[1] + b * grid.cell))
-                vals.append(float(vt[a, b]))
-            idx.append(vid[key])
-    return pos, vals, [4] * len(cells), idx
+def _gauss_blur(a, sigma_px):
+    """Separable gaussian blur with edge padding."""
+    if sigma_px <= 0:
+        return a
+    r = max(1, int(math.ceil(3.0 * sigma_px)))
+    k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma_px) ** 2)
+    k /= k.sum()
+    for axis in (0, 1):
+        pad = [(0, 0), (0, 0)]
+        pad[axis] = (r, r)
+        p = np.pad(a, pad, mode="edge")
+        n = a.shape[axis]
+        a = sum(k[i] * (p[i:i + n, :] if axis == 0 else p[:, i:i + n]) for i in range(2 * r + 1))
+    return a
+
+
+def _smoothstep(e0, e1, x):
+    t = np.clip((x - e0) / (e1 - e0), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def _upsample(a, k):
+    """Bilinear upsampling of a (rows, cols) array by an integer factor k (pixel centres aligned)."""
+    def axis_weights(n):
+        x = np.clip((np.arange(n * k) + 0.5) / k - 0.5, 0.0, n - 1.0)
+        i0 = np.floor(x).astype(int)
+        i1 = np.minimum(i0 + 1, n - 1)
+        return i0, i1, x - i0
+    r0, r1, wr = axis_weights(a.shape[0])
+    c0, c1, wc = axis_weights(a.shape[1])
+    top = a[r0][:, c0] * (1 - wc) + a[r0][:, c1] * wc
+    bot = a[r1][:, c0] * (1 - wc) + a[r1][:, c1] * wc
+    return top * (1 - wr)[:, None] + bot * wr[:, None]
+
+
+def heat_image(grid, heat, px_per_cell=HEAT_IMAGE_PX_PER_CELL, blur_m=HEAT_BLUR_M, edge_m=HEAT_EDGE_M):
+    """Raw heat per cell -> smooth RGBA image (uint8, rows x cols x 4) covering the grid bounds.
+    Row 0 is the max-b edge ("north up"), column 0 the min-a edge. Heat is blurred only over walkable
+    floor (normalised convolution, so it does not fade next to shelves), upsampled smoothly and cut out
+    of fixtures and staff areas with a soft edge. Opacity grows with traffic: no hard borders anywhere.
+    The wide blur runs at grid resolution, so one image costs only a few milliseconds."""
+    walk = grid.walkable.T[::-1, :].astype(np.float64)          # (rows = ny, cols = nx), north up
+    h = np.where(grid.walkable, heat, 0.0).T[::-1, :]
+    sigma = blur_m / CELL_M
+    t = _gauss_blur(h, sigma) / np.maximum(_gauss_blur(walk, sigma), 1e-6)
+    key = (px_per_cell, edge_m)
+    cache = getattr(grid, "_heat_edge_cache", None)
+    if cache is None or cache[0] != key:      # the floor never changes for a grid: compute the edge mask once
+        walk_px = np.kron(walk, np.ones((px_per_cell, px_per_cell))) > 0.5
+        inside = _smoothstep(0.35, 0.75, _gauss_blur(walk_px.astype(np.float64), edge_m / (CELL_M / px_per_cell)))
+        grid._heat_edge_cache = cache = (key, walk_px, inside)
+    _, walk_px, inside = cache
+    t = _upsample(t, px_per_cell)
+    vals = t[walk_px & (t > 0)]
+    ref = np.percentile(vals, 97) if len(vals) else 1.0
+    t = np.clip(t / max(ref, 1e-9), 0.0, 1.0)
+    alpha = HEAT_MAX_ALPHA * _smoothstep(HEAT_FADE[0], HEAT_FADE[1], t) * inside
+    rgba = np.empty(t.shape + (4,), dtype=np.uint8)
+    rgba[..., :3] = np.round(_heat_colors(t) * 255.0)
+    rgba[..., 3] = np.round(alpha * 255.0)
+    return rgba
 
 
 # ------------------------------------------------------------------ building mesh sampling

@@ -3,8 +3,9 @@ destinations and checkout queues after editing dt_data.json.
 
     ./scripts/kit_python.sh scripts/preview_heatmap.py [out.png] [--stage path/to/Store.usd] [--seconds 3600]
 
-Image: north up. Grey = walkable floor nobody used, dark = blocked, blue outlines = fixtures,
-cyan = checkouts, magenta dot = pay spot, white dots = queue places, blue squares = customers.
+Image: north up. Light grey = walkable floor, dark = blocked, smooth colours = the heat image exactly as the
+extension draws it (store_sim.heat_image), blue outlines = fixtures, cyan = checkouts, magenta dot = pay spot,
+white dots = queue places, blue squares = customers.
 """
 
 import argparse
@@ -19,6 +20,7 @@ sys.path.insert(0, os.path.join(REPO, "exts", "hover.extension.python", "hover_e
 import paths  # noqa: E402
 import store_layout  # noqa: E402
 import store_sim  # noqa: E402
+import numpy as np  # noqa: E402
 from PIL import Image, ImageDraw  # noqa: E402
 from pxr import Usd  # noqa: E402
 
@@ -53,19 +55,18 @@ def main():
     print(f"walkable {walk.sum()} cells, coloured {100.0 * (heat > 0.04)[walk].mean():.0f}%")
 
     S = args.scale
-    img = Image.new("RGB", (g.nx * S, g.ny * S), (40, 40, 40))
+    base = Image.new("RGBA", (g.nx * S, g.ny * S), (40, 40, 40, 255))
+    d = ImageDraw.Draw(base)
+    for i, j in zip(*np.nonzero(walk)):
+        y = (g.ny - 1 - j) * S
+        d.rectangle([i * S, y, i * S + S - 1, y + S - 1], fill=(200, 200, 200, 255))
+    heat_img = Image.fromarray(store_sim.heat_image(g, sim.heat), "RGBA").resize(base.size, Image.BILINEAR)
+    img = Image.alpha_composite(base, heat_img).convert("RGB")
     d = ImageDraw.Draw(img)
 
     def px(a, b):
         return (a - g.b[0]) / g.cell * S, (g.b[3] - b) / g.cell * S
 
-    for i in range(g.nx):
-        for j in range(g.ny):
-            if walk[i, j]:
-                v = heat[i, j]
-                col = (200, 200, 200) if v <= 0.04 else tuple(int(255 * x) for x in store_sim.heat_color(v))
-                y = (g.ny - 1 - j) * S
-                d.rectangle([i * S, y, i * S + S - 1, y + S - 1], fill=col)
     for f in lay.fixtures:
         x0, y0 = px(f.rect[0], f.rect[3])
         x1, y1 = px(f.rect[2], f.rect[1])

@@ -17,8 +17,10 @@ Where the numbers come from (all placeholder, nothing is real)
       queue at an OPEN checkout, pay and leave (store_sim.py). Heat, visits, queues and sales are
       counted from that simulation.
 
-Nothing is written to your USD file. In "usd" mode the heatmap mesh lives in the
-session layer only and is removed by stop().
+The heatmap is one smooth image (store_sim.heat_image): drawn over the viewport ("overlay" mode) or as the
+texture of one floor quad ("usd" mode). Updates only upload new pixels - nothing is rebuilt.
+Nothing is written to your USD file. In "usd" mode the quad + material live in the session layer only and
+are removed by stop().
 """
 
 import builtins
@@ -26,12 +28,14 @@ import json
 import time
 
 import carb
+import carb.settings
+import numpy as np
 import omni.kit.app
 import omni.ui as ui
 import omni.usd
 from omni.kit.viewport.utility import get_active_viewport_window
 from omni.ui import scene as sc
-from pxr import Sdf, Usd, UsdGeom, Vt
+from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, Vt
 
 from . import store_layout, store_sim
 from .paths import default_data_file
@@ -44,7 +48,9 @@ HEATMAP_MODE = "overlay"      # "overlay": see-through colours drawn over the vi
 SIM_SPEED = 2.0               # simulated seconds per real second
 PREWARM_S = 3600              # simulate this many seconds at start so the heatmap is filled immediately
 PREWARM_CHUNK_S = 60          # ... spread over frames (this many simulated seconds per frame) - no UI freeze
-HEAT_REDRAW_S = 5.0           # how often the heat colours are checked (redrawn only when they changed)
+HEAT_REDRAW_S = 2.0           # how often the heat image is recomputed and uploaded (one small texture)
+HEAT_FLIP_V = False           # True if the heat image shows up mirrored north <-> south on the floor
+HEAT_TEXTURE = "dt_heatmap"   # in-scene mode: material texture "dynamic://dt_heatmap" (lives in memory)
 LABEL_REDRAW_S = 5.0          # how often the most-visited-aisle labels are checked
 TOP_AISLES_MARKED = 3
 HEAT_LIFT_M = 0.03            # heatmap height above the floor
@@ -54,6 +60,7 @@ DEBUG = False
 _GLOBAL_HANDLE = "_dt_heatmap_instance"
 _FRAME_ID = "dt_heatmap_frame"
 _SESSION_ROOT = "/DT_Heatmap"
+_FRACTIONAL_OPACITY = "/rtx/raytracing/fractionalCutoutOpacity"  # RTX: soft (not cut-out) transparency
 _WINDOW_TITLE = "Store Insights (placeholder)"
 
 RANK_COLORS = ["#FF3B30", "#FF8A00", "#FFC400"]
@@ -120,7 +127,11 @@ class DTHeatmap:
         self._view = None
         self._heat_xf = self._aisle_xf = self._cust_xf = None   # overlay layers, updated independently
         self._markers = []          # one sc.Transform per customer
-        self._last_strips = None
+        self._heat_dirty = True
+        self._heat_provider = None   # overlay: ui.ByteImageProvider behind one sc.Image
+        self._heat_image = None
+        self._usd_texture = None     # in-scene: ui.DynamicTextureProvider(HEAT_TEXTURE)
+        self._saved_fractional = None
         self._last_labels = None
         self._mode = HEATMAP_MODE
         self.info = {}
@@ -164,7 +175,7 @@ class DTHeatmap:
                                      zone_weights=self.lay.zone_weights)
         self._prewarm_left = PREWARM_S
         self._prewarm_t0 = time.monotonic()
-        self._last_strips = self._last_labels = None
+        self._heat_dirty, self._last_labels = True, None
         self._markers = []
 
     # ---------------------------------------------------------------- per frame
@@ -258,7 +269,7 @@ class DTHeatmap:
             xf.visible = self._show[key] and not (key == "heat" and self._mode != "overlay")
         vw.viewport_api.add_scene_view(self._view)
         self._vw = vw
-        self._last_strips = self._last_labels = None
+        self._heat_dirty, self._last_labels = True, None
         self._last_heat = self._last_label_check = 0.0
         return True
 
@@ -279,6 +290,7 @@ class DTHeatmap:
                 pass
         self._view = self._frame = self._vw = None
         self._heat_xf = self._aisle_xf = self._cust_xf = None
+        self._heat_image = self._heat_provider = None
         self._markers = []
 
     def _clear_layers(self):
@@ -286,7 +298,8 @@ class DTHeatmap:
             if xf is not None:
                 xf.clear()
         self._markers = []
-        self._last_strips = self._last_labels = None
+        self._heat_image = self._heat_provider = None
+        self._heat_dirty, self._last_labels = True, None
 
     def _customer_pos(self, c):
         return self.lay.world(c.pos[0], c.pos[1], 1.0)  # marker at about chest height
@@ -312,35 +325,37 @@ class DTHeatmap:
             xf.transform = sc.Matrix44.get_translation_matrix(*self._customer_pos(c))
 
     def _redraw_heat(self, stage):
-        """Heat colours are quantised to HEAT_LEVELS, so most checks find nothing changed and draw nothing.
-        (sc.PolygonMesh crashed Isaac Sim 5.0 inside omni.ui.scene - plain sc.Rectangle strips are used.)"""
+        """Recompute the smooth heat image and upload it to the overlay image or the in-scene texture."""
         if not self._show["heat"]:
             return
-        t = self.sim.heat_normalized()
-        strips = store_sim.heat_strips(self.lay.grid, t)
-        if strips == self._last_strips:
-            return
-        self._last_strips = strips
+        rgba = store_sim.heat_image(self.lay.grid, self.sim.heat)
+        if HEAT_FLIP_V:
+            rgba = rgba[::-1]
+        rgba = np.ascontiguousarray(rgba)
+        size = [rgba.shape[1], rgba.shape[0]]
         if self._mode == "usd":
-            self._update_usd(stage, t)
+            self._ensure_usd(stage)
+            self._usd_texture.set_data_array(rgba, size)
+        else:
+            self._ensure_heat_image(size)
+            self._heat_provider.set_data_array(rgba, size)
+        self._heat_dirty = False
+
+    def _ensure_heat_image(self, size):
+        """One sc.Image lying on the floor, covering the grid, created once. (sc.PolygonMesh crashed
+        Isaac Sim 5.0; sc.Widget leaked a GPU texture per re-creation - this is one texture, reused.)"""
+        if self._heat_image is not None:
             return
         g = self.lay.grid
-        up = self.lay.axes[2]
-        cell = g.cell * store_sim.OVERLAY_BLOCK
-        self._heat_xf.clear()
+        self._heat_provider = ui.ByteImageProvider()
+        center = self.lay.world((g.b[0] + g.b[2]) / 2.0, (g.b[1] + g.b[3]) / 2.0, HEAT_LIFT_M)
+        kwargs = {} if self.lay.axes[2] == 2 else {"axis": 1}  # Z-up: floor = XY plane (default); Y-up: XZ
         with self._heat_xf:
-            for i0, i1, j, level in strips:
-                v = (level + 0.5) / store_sim.HEAT_LEVELS
-                r, gr, b = heat_color(v)
-                color = _abgr((r, gr, b, 0.30 + 0.45 * v))
-                c0 = g.b[0] + (i0 + i1 + 1) * 0.5 * cell
-                c1 = g.b[1] + (j + 0.5) * cell
-                w0 = (i1 - i0 + 1) * cell
-                with sc.Transform(transform=sc.Matrix44.get_translation_matrix(*self.lay.world(c0, c1, HEAT_LIFT_M))):
-                    if up == 2:   # Z-up stage: floor is the XY plane (sc.Rectangle default)
-                        sc.Rectangle(width=w0, height=cell, color=color)
-                    else:         # Y-up stage: floor is the XZ plane
-                        sc.Rectangle(width=w0, height=cell, color=color, axis=1)
+            with sc.Transform(transform=sc.Matrix44.get_translation_matrix(*center)):
+                self._heat_image = sc.Image(
+                    self._heat_provider, width=g.b[2] - g.b[0], height=g.b[3] - g.b[1],
+                    fill_policy=sc.Image.FillPolicy.STRETCH, image_width=size[0], image_height=size[1], **kwargs
+                )
 
     def _redraw_labels(self):
         if not self._show["aisles"]:
@@ -377,21 +392,56 @@ class DTHeatmap:
                             _label_panel(lines, color)
 
     # ---------------------------------------------------------------- "usd" heatmap mode (session layer only)
-    def _update_usd(self, stage, t):
-        pos2, vals, counts, idx = store_sim.heat_quads(self.lay.grid, t)
+    def _ensure_usd(self, stage):
+        """One textured floor quad + OmniPBR material in the session layer. The texture is an in-memory
+        dynamic texture, so updates never touch USD (and nothing is ever written to the user's file)."""
+        if self._usd_texture is None:
+            self._usd_texture = ui.DynamicTextureProvider(HEAT_TEXTURE)
+        if stage.GetPrimAtPath(_SESSION_ROOT + "/HeatMesh"):
+            return
+        settings = carb.settings.get_settings()
+        if self._saved_fractional is None:
+            self._saved_fractional = bool(settings.get(_FRACTIONAL_OPACITY))
+        settings.set(_FRACTIONAL_OPACITY, True)  # see-through soft edges instead of a hard cut-out
+
+        b0, b1, b2, b3 = self.lay.grid.b
+        tex = Sdf.AssetPath(f"dynamic://{HEAT_TEXTURE}")
         with Usd.EditContext(stage, stage.GetSessionLayer()):
-            root = stage.GetPrimAtPath(_SESSION_ROOT)
-            if not root:
-                UsdGeom.Xform.Define(stage, _SESSION_ROOT)
+            UsdGeom.Xform.Define(stage, _SESSION_ROOT)
             mesh = UsdGeom.Mesh.Define(stage, _SESSION_ROOT + "/HeatMesh")
             prim = mesh.GetPrim()
             prim.CreateAttribute("omni:kit:selectable", Sdf.ValueTypeNames.Bool).Set(False)
+            prim.CreateAttribute("primvars:doNotCastShadows", Sdf.ValueTypeNames.Bool).Set(True)
             mesh.CreateDoubleSidedAttr().Set(True)
-            mesh.CreatePointsAttr().Set(Vt.Vec3fArray([tuple(self.lay.world(p[0], p[1], HEAT_LIFT_M)) for p in pos2]))
-            mesh.CreateFaceVertexCountsAttr().Set(Vt.IntArray(counts))
-            mesh.CreateFaceVertexIndicesAttr().Set(Vt.IntArray(idx))
-            cols = mesh.CreateDisplayColorPrimvar(UsdGeom.Tokens.vertex)
-            cols.Set(Vt.Vec3fArray([heat_color(v) for v in vals]))
+            corners = [(b0, b1), (b2, b1), (b2, b3), (b0, b3)]
+            mesh.CreatePointsAttr().Set(Vt.Vec3fArray([Gf.Vec3f(*self.lay.world(a, b, HEAT_LIFT_M)) for a, b in corners]))
+            mesh.CreateFaceVertexCountsAttr().Set(Vt.IntArray([4]))
+            mesh.CreateFaceVertexIndicesAttr().Set(Vt.IntArray([0, 1, 2, 3]))
+            mesh.CreateExtentAttr().Set(Vt.Vec3fArray([Gf.Vec3f(*self.lay.world(b0, b1, HEAT_LIFT_M)),
+                                                       Gf.Vec3f(*self.lay.world(b2, b3, HEAT_LIFT_M))]))
+            st = UsdGeom.PrimvarsAPI(prim).CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray,
+                                                          UsdGeom.Tokens.vertex)
+            st.Set(Vt.Vec2fArray([(0, 0), (1, 0), (1, 1), (0, 1)]))  # image row 0 (north) = v 1
+
+            mat = UsdShade.Material.Define(stage, _SESSION_ROOT + "/HeatMaterial")
+            shader = UsdShade.Shader.Define(stage, _SESSION_ROOT + "/HeatMaterial/Shader")
+            shader.SetSourceAsset(Sdf.AssetPath("OmniPBR.mdl"), "mdl")
+            shader.SetSourceAssetSubIdentifier("OmniPBR", "mdl")
+            for name, vtype, value in (
+                ("diffuse_texture", Sdf.ValueTypeNames.Asset, tex),
+                ("enable_opacity", Sdf.ValueTypeNames.Bool, True),
+                ("enable_opacity_texture", Sdf.ValueTypeNames.Bool, True),
+                ("opacity_texture", Sdf.ValueTypeNames.Asset, tex),
+                ("opacity_mode", Sdf.ValueTypeNames.Int, 0),          # mono_alpha: opacity = texture alpha
+                ("opacity_threshold", Sdf.ValueTypeNames.Float, 0.0),
+                ("reflection_roughness_constant", Sdf.ValueTypeNames.Float, 1.0),
+                ("specular_level", Sdf.ValueTypeNames.Float, 0.0),
+            ):
+                shader.CreateInput(name, vtype).Set(value)
+            out = shader.CreateOutput("out", Sdf.ValueTypeNames.Token)
+            for o in ("surface", "displacement", "volume"):
+                mat.CreateOutput(f"mdl:{o}", Sdf.ValueTypeNames.Token).ConnectToSource(out)
+            UsdShade.MaterialBindingAPI.Apply(prim).Bind(mat)
 
     def _remove_usd(self):
         stage = omni.usd.get_context().get_stage()
@@ -403,6 +453,12 @@ class DTHeatmap:
                     stage.RemovePrim(_SESSION_ROOT)
         except Exception:
             pass
+        if self._saved_fractional is not None:  # put the render setting back as the user had it
+            try:
+                carb.settings.get_settings().set(_FRACTIONAL_OPACITY, self._saved_fractional)
+            except Exception:
+                pass
+            self._saved_fractional = None
 
     # ---------------------------------------------------------------- insights window
     def _build_window(self):
@@ -454,11 +510,12 @@ class DTHeatmap:
                     ui.Spacer(height=6)
                     with ui.HStack(height=16):
                         ui.Label("Heat:", width=40, style={"font_size": 12})
-                        for text, t in (("low", 0.1), ("medium", 0.5), ("high", 0.95)):
+                        ui.Label("low ", width=0, style={"font_size": 12})
+                        for t in (0.0, 0.25, 0.5, 0.75, 1.0):
                             r, g, b = heat_color(t)
-                            ui.Rectangle(width=14, style={"background_color": _rgba(
+                            ui.Rectangle(width=22, style={"background_color": _rgba(
                                 "#%02X%02X%02X" % (int(r * 255), int(g * 255), int(b * 255)))})
-                            ui.Label(f" {text}", width=60, style={"font_size": 12})
+                        ui.Label(" high", width=0, style={"font_size": 12})
 
     def _bar_row(self, value_width=50):
         with ui.HStack(height=20, spacing=6):
@@ -490,7 +547,7 @@ class DTHeatmap:
             self._remove_usd()
         if self._heat_xf is not None:
             self._heat_xf.visible = self._show["heat"] and mode == "overlay"
-        self._last_strips = None
+        self._heat_dirty = True
         self._last_heat = 0.0
 
     def _toggle(self, key, value):
@@ -501,7 +558,7 @@ class DTHeatmap:
         if key == "heat" and not value:
             self._remove_usd()
         if key == "heat":
-            self._last_strips = None
+            self._heat_dirty = True
             self._last_heat = 0.0
         elif key == "aisles":
             self._last_labels = None

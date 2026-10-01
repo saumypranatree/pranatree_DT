@@ -124,15 +124,49 @@ class ShopSimTest(unittest.TestCase):
         self.assertEqual(set(sim.kinds()) | {"cart", "basket"}, {"cart", "basket"})
 
 
-class HeatStripsTest(unittest.TestCase):
-    def test_strips_only_on_walkable_blocks(self):
+class HeatImageTest(unittest.TestCase):
+    def image(self, heat_fn):
         _, grid, _, _ = small_store()
-        t = np.where(grid.walkable, 0.9, 0.0)
-        strips = store_sim.heat_strips(grid, t)
-        self.assertTrue(strips)
-        for i0, i1, j, level in strips:
-            self.assertLessEqual(i0, i1)
-            self.assertEqual(level, store_sim.HEAT_LEVELS - 1)
+        heat = np.where(grid.walkable, heat_fn(grid), 0.0)
+        return grid, store_sim.heat_image(grid, heat)
+
+    def test_size_and_type(self):
+        grid, img = self.image(lambda g: 1.0)
+        px = store_sim.HEAT_IMAGE_PX_PER_CELL
+        self.assertEqual(img.shape, (grid.ny * px, grid.nx * px, 4))
+        self.assertEqual(img.dtype, np.uint8)
+
+    def test_no_heat_no_colour(self):
+        _, img = self.image(lambda g: 0.0)
+        self.assertEqual(int(img[..., 3].max()), 0)
+
+    def test_transparent_on_fixtures(self):
+        grid, img = self.image(lambda g: 1.0)
+        px = store_sim.HEAT_IMAGE_PX_PER_CELL
+        i, j = grid.cell_of(700, 650)              # middle of shelf SM_Shelf_1A
+        self.assertFalse(grid.walkable[i, j])
+        row, col = (grid.ny - 1 - j) * px + px // 2, i * px + px // 2   # north up
+        self.assertEqual(int(img[row, col, 3]), 0)
+
+    def test_soft_edges(self):
+        """A single hot spot fades out gradually: many distinct opacity levels, no hard step."""
+        def spot(g):
+            i, j = g.cell_of(1300, 600)
+            h = np.zeros((g.nx, g.ny))
+            h[i, j] = 100.0
+            return h
+        _, img = self.image(spot)
+        alpha = img[..., 3]
+        self.assertGreater(int(alpha.max()), 100)
+        self.assertGreater(len(np.unique(alpha[alpha > 0])), 20)
+
+    def test_colour_scale(self):
+        np.testing.assert_allclose(store_sim.heat_color(0.0), store_sim.HEAT_STOPS[0][1])
+        np.testing.assert_allclose(store_sim.heat_color(1.0), store_sim.HEAT_STOPS[-1][1])
+        r, g, b = store_sim.heat_color(1.0)
+        self.assertGreater(r, b)                    # hot = red
+        r, g, b = store_sim.heat_color(0.0)
+        self.assertGreater(b, r)                    # cold = blue
 
 
 if __name__ == "__main__":
