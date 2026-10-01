@@ -13,6 +13,8 @@ cd DigitalTwin_FactoryFloor-Demo
 ISAACSIM_PATH=~/isaacsim ./scripts/run.sh   # starts Isaac Sim with the extension; the stage opens by itself
 ```
 `run.sh` also finds Isaac Sim by itself in `~/isaacsim`, `~/isaac-sim` or `~/Desktop`.
+The repo is private: `get_stage.sh` needs the [GitHub CLI](https://cli.github.com/) logged in (`gh auth login`)
+with an account that has access to the repo. The stage contains third-party Unreal assets - do not redistribute.
 
 **Without the scripts:** download `supermarket_stage_v1.zip` from the
 [Releases](https://github.com/saumy007/DigitalTwin_FactoryFloor-Demo/releases) page, unzip it into `stage/`, and start
