@@ -6,7 +6,8 @@ __pycache__/
 *.zip
 *.rar
 
-# USD stage + assets live outside this repo (see README)
+# USD stage + assets: downloaded from the GitHub release into stage/ (see README)
+stage/
 *.usd
 *.usda
 *.usdc

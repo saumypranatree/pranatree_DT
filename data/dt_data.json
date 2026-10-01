@@ -1,0 +1,471 @@
+{
+  "_readme": [
+    "Placeholder data for dt_info_panels.py. Edit and save: the running script reloads this file automatically.",
+    "Keys under 'objects' are prim paths. 'type' is one of: shelf, wall_fridge, fridge, meat_fridge, vending, light.",
+    "shelf: max_product_pickup, num_products, stock_percent (0-100), items (list of names).",
+    "wall_fridge / fridge / meat_fridge: door_status (OPEN / CLOSED), temperature_c, power_w.",
+    "vending: temperature_c, power_w.   light: intensity_lm, power_w.",
+    "light_defaults: power_w used for USD light prims found automatically in the stage.",
+    "Numbers drift slowly around these values while the script runs; door_status and items do not change.",
+    "Optional \"heatmap\" block for dt_heatmap.py (stage units): {\"bounds\": [min_a, min_b, max_a, max_b], \"floor\": 0.0, \"entrance\": [a, b], \"exclude_obstacles\": [\"/Root/...\"]}"
+  ],
+  "light_defaults": {
+    "power_w": 60
+  },
+  "objects": {
+    "/Root/SM_Shelf_1A": {
+      "type": "shelf",
+      "max_product_pickup": 20,
+      "num_products": 99,
+      "stock_percent": 86,
+      "items": [
+        "Coca-Cola",
+        "Pepsi",
+        "Sprite",
+        "Fanta",
+        "Thums Up",
+        "Mountain Dew",
+        "7Up"
+      ]
+    },
+    "/Root/SM_Shelf_1B": {
+      "type": "shelf",
+      "max_product_pickup": 22,
+      "num_products": 163,
+      "stock_percent": 64,
+      "items": [
+        "Tropicana Orange",
+        "Real Mixed Fruit",
+        "Minute Maid Pulpy",
+        "Maaza",
+        "Paper Boat Aamras"
+      ]
+    },
+    "/Root/SM_Shelf_2A": {
+      "type": "shelf",
+      "max_product_pickup": 11,
+      "num_products": 89,
+      "stock_percent": 72,
+      "items": [
+        "Kellogg's Corn Flakes",
+        "Kellogg's Chocos",
+        "Quaker Oats",
+        "Saffola Oats",
+        "Bagrry's Muesli"
+      ]
+    },
+    "/Root/SM_Shelf_2B": {
+      "type": "shelf",
+      "max_product_pickup": 27,
+      "num_products": 92,
+      "stock_percent": 41,
+      "items": [
+        "Lay's Classic",
+        "Kurkure Masala Munch",
+        "Pringles Original",
+        "Doritos Nacho",
+        "Haldiram's Bhujia"
+      ]
+    },
+    "/Root/SM_Shelf_3A": {
+      "type": "shelf",
+      "max_product_pickup": 21,
+      "num_products": 154,
+      "stock_percent": 90,
+      "items": [
+        "Parle-G",
+        "Britannia Good Day",
+        "Oreo",
+        "Sunfeast Dark Fantasy",
+        "Hide & Seek",
+        "McVitie's"
+      ]
+    },
+    "/Root/SM_Shelf_3B": {
+      "type": "shelf",
+      "max_product_pickup": 11,
+      "num_products": 196,
+      "stock_percent": 55,
+      "items": [
+        "Maggi Noodles",
+        "Yippee Noodles",
+        "Top Ramen",
+        "Barilla Spaghetti",
+        "Del Monte Penne"
+      ]
+    },
+    "/Root/SM_Shelf_4A": {
+      "type": "shelf",
+      "max_product_pickup": 26,
+      "num_products": 107,
+      "stock_percent": 78,
+      "items": [
+        "Tata Salt",
+        "Aashirvaad Atta",
+        "Fortune Sunflower Oil",
+        "India Gate Basmati",
+        "Tata Sampann Dal"
+      ]
+    },
+    "/Root/SM_Shelf_4B": {
+      "type": "shelf",
+      "max_product_pickup": 11,
+      "num_products": 91,
+      "stock_percent": 22,
+      "items": [
+        "Surf Excel",
+        "Ariel",
+        "Vim",
+        "Harpic",
+        "Lizol",
+        "Clorox Bleach"
+      ]
+    },
+    "/Root/SM_Shelf_5A": {
+      "type": "shelf",
+      "max_product_pickup": 23,
+      "num_products": 133,
+      "stock_percent": 68,
+      "items": [
+        "Dove",
+        "Lux",
+        "Colgate",
+        "Pepsodent",
+        "Head & Shoulders",
+        "Clinic Plus"
+      ]
+    },
+    "/Root/SM_Shelf_5B": {
+      "type": "shelf",
+      "max_product_pickup": 12,
+      "num_products": 110,
+      "stock_percent": 35,
+      "items": [
+        "Pedigree",
+        "Whiskas",
+        "Drools",
+        "Royal Canin",
+        "Purina Friskies"
+      ]
+    },
+    "/Root/SM_Shelf_6A": {
+      "type": "shelf",
+      "max_product_pickup": 12,
+      "num_products": 150,
+      "stock_percent": 81,
+      "items": [
+        "Nutella",
+        "Kissan Jam",
+        "Bournvita",
+        "Horlicks",
+        "Hershey's Syrup"
+      ]
+    },
+    "/Root/SM_Shelf_6B": {
+      "type": "shelf",
+      "max_product_pickup": 23,
+      "num_products": 87,
+      "stock_percent": 47,
+      "items": [
+        "Cadbury Dairy Milk",
+        "KitKat",
+        "5 Star",
+        "Snickers",
+        "Ferrero Rocher",
+        "Munch"
+      ]
+    },
+    "/Root/SM_WallRefrigerator_Door2": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 4.2,
+      "power_w": 195
+    },
+    "/Root/SM_WallRefrigerator_Door15": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 4.4,
+      "power_w": 260
+    },
+    "/Root/SM_WallRefrigerator_Door9": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 3.8,
+      "power_w": 187
+    },
+    "/Root/SM_WallRefrigerator_Door36": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 3.7,
+      "power_w": 230
+    },
+    "/Root/SM_WallRefrigerator_Door23": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 2.6,
+      "power_w": 208
+    },
+    "/Root/SM_WallRefrigerator_Door11": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 2.6,
+      "power_w": 197
+    },
+    "/Root/SM_WallRefrigerator_Door16": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 3.1,
+      "power_w": 198
+    },
+    "/Root/SM_WallRefrigerator_Door14": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 3.6,
+      "power_w": 253
+    },
+    "/Root/SM_WallRefrigerator_Door": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 3.1,
+      "power_w": 203
+    },
+    "/Root/SM_WallRefrigerator_Door19": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 2.7,
+      "power_w": 253
+    },
+    "/Root/SM_WallRefrigerator_Door31": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 3.8,
+      "power_w": 227
+    },
+    "/Root/SM_WallRefrigerator_Door30": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 2.7,
+      "power_w": 188
+    },
+    "/Root/SM_WallRefrigerator_Door39": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 3.6,
+      "power_w": 259
+    },
+    "/Root/SM_WallRefrigerator_Door26": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 2.9,
+      "power_w": 248
+    },
+    "/Root/SM_WallRefrigerator_Door17": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 3.4,
+      "power_w": 220
+    },
+    "/Root/SM_WallRefrigerator_Door28": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 3.4,
+      "power_w": 238
+    },
+    "/Root/SM_WallRefrigerator_Door34": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 3.2,
+      "power_w": 211
+    },
+    "/Root/SM_WallRefrigerator_Door35": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 4.1,
+      "power_w": 211
+    },
+    "/Root/SM_WallRefrigerator_Door20": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 2.7,
+      "power_w": 218
+    },
+    "/Root/SM_WallRefrigerator_Door7": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 3.6,
+      "power_w": 223
+    },
+    "/Root/SM_WallRefrigerator_Door27": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 4.0,
+      "power_w": 216
+    },
+    "/Root/SM_WallRefrigerator_Door32": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 3.7,
+      "power_w": 189
+    },
+    "/Root/SM_WallRefrigerator_Door33": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 2.7,
+      "power_w": 233
+    },
+    "/Root/SM_WallRefrigerator_Door3": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 2.8,
+      "power_w": 223
+    },
+    "/Root/SM_WallRefrigerator_Door4": {
+      "type": "wall_fridge",
+      "door_status": "OPEN",
+      "temperature_c": 2.8,
+      "power_w": 242
+    },
+    "/Root/SM_WallRefrigerator_Door5": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 3.3,
+      "power_w": 189
+    },
+    "/Root/SM_WallRefrigerator_Door8": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 4.0,
+      "power_w": 253
+    },
+    "/Root/SM_WallRefrigerator_Door13": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 4.1,
+      "power_w": 220
+    },
+    "/Root/SM_WallRefrigerator_Door18": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 3.2,
+      "power_w": 224
+    },
+    "/Root/SM_WallRefrigerator_Door12": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 3.7,
+      "power_w": 254
+    },
+    "/Root/SM_WallRefrigerator_Door10": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 4.1,
+      "power_w": 188
+    },
+    "/Root/SM_WallRefrigerator_Door6": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 4.2,
+      "power_w": 214
+    },
+    "/Root/SM_WallRefrigerator_Door40": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 3.4,
+      "power_w": 188
+    },
+    "/Root/SM_WallRefrigerator_Door37": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 2.6,
+      "power_w": 219
+    },
+    "/Root/SM_WallRefrigerator_Door38": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 3.8,
+      "power_w": 237
+    },
+    "/Root/SM_WallRefrigerator_Door29": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 3.1,
+      "power_w": 229
+    },
+    "/Root/SM_MeatRefrigerator_01": {
+      "type": "meat_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 1.2,
+      "power_w": 344
+    },
+    "/Root/SM_MeatRefrigerator_3": {
+      "type": "meat_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": -1.4,
+      "power_w": 359
+    },
+    "/Root/SM_MeatRefrigerator_2": {
+      "type": "meat_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": -0.4,
+      "power_w": 378
+    },
+    "/Root/SM_Refrigerator_01": {
+      "type": "fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 2.7,
+      "power_w": 157
+    },
+    "/Root/SM_Refrigerator_4": {
+      "type": "fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 2.9,
+      "power_w": 186
+    },
+    "/Root/SM_Refrigerator_5": {
+      "type": "fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 2.8,
+      "power_w": 181
+    },
+    "/Root/SM_Refrigerator_6": {
+      "type": "fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 3.3,
+      "power_w": 213
+    },
+    "/Root/SM_RFVending_01": {
+      "type": "vending",
+      "temperature_c": 6.0,
+      "power_w": 350
+    },
+    "/Root/SM_Light02": {
+      "type": "light",
+      "intensity_lm": 1200,
+      "power_w": 60
+    },
+    "/Root/SM_WallRefrigerator_Door21": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 3.4,
+      "power_w": 254
+    },
+    "/Root/SM_WallRefrigerator_Door22": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 3.1,
+      "power_w": 232
+    },
+    "/Root/SM_WallRefrigerator_Door24": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 4.0,
+      "power_w": 213
+    },
+    "/Root/SM_WallRefrigerator_Door25": {
+      "type": "wall_fridge",
+      "door_status": "CLOSED",
+      "temperature_c": 3.6,
+      "power_w": 243
+    }
+  }
+}

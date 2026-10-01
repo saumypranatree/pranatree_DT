@@ -44,7 +44,12 @@ from omni.ui import scene as sc
 from pxr import Sdf, Usd, UsdGeom, Vt
 
 # ------------------------------------------------------------------ settings
-DATA_FILE = "/home/saumy/Works/Unreal/For_Digitaltwin/dt_data.json"
+try:
+    from .paths import default_data_file
+
+    DATA_FILE = default_data_file()  # <repo>/data/dt_data.json
+except ImportError:  # pasted into the Script Editor (no package) - set your path here
+    DATA_FILE = "/home/saumy/Works/Unreal/For_Digitaltwin/dt_data.json"
 HEATMAP_MODE = "overlay"      # "overlay": see-through colours drawn over the viewport (default)
                               # "usd": a coloured floor mesh in the scene (hidden behind shelves, visible in renders)
 NUM_CUSTOMERS = 30            # placeholder customers in the store at once

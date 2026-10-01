@@ -1,5 +1,5 @@
 [package]
-version = "1.2.0"
+version = "1.3.0"
 category = "Simulation"
 title = "hover.extension.python"
 description = "Digital twin info panels: hover or select shelves, refrigerators, vending machine and lights to see their data"
@@ -25,9 +25,14 @@ writeTarget.kit = true
 name = "hover_extension_python_python"
 
 [settings]
-# JSON file with the placeholder data shown in the info panels.
-# Change this path if you move the file. The running extension reloads the file when it is saved.
-exts."hover.extension.python".data_file = "/home/saumy/Works/Unreal/For_Digitaltwin/dt_data.json"
+# JSON file with the placeholder data shown in the info panels. The running extension reloads it when saved.
+# Empty = <repo>/data/dt_data.json. Override on the command line:
+#   --/exts/hover.extension.python/data_file=/path/to/dt_data.json
+exts."hover.extension.python".data_file = ""
+# USD stage opened on startup when no other stage is open. Empty = <repo>/stage/Supermarket_Map.usd
+# (download the stage zip from the GitHub release and unzip it into <repo>/stage/).
+exts."hover.extension.python".stage_path = ""
+exts."hover.extension.python".open_stage_on_startup = true
 # Start the info panels / the heatmap (placeholder customers) when the extension loads.
 exts."hover.extension.python".panels_autostart = true
 exts."hover.extension.python".heatmap_autostart = true

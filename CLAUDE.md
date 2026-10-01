@@ -1,16 +1,20 @@
 # Supermarket Digital Twin - Isaac Sim extension (context for Claude Code)
 
 - Isaac Sim 5.0.0 (Kit 107), Ubuntu 24.04, RTX 5060 Laptop GPU (8 GB).
-- Extension folder: `/home/saumy/pranatree_work/hover.extensio.python` (python module `hover_extension_python_python`;
-  folder name has a typo - settings are read under both names, see `_setting()` in extension.py).
-- Stage: `/home/saumy/Works/Unreal/For_Digitaltwin/Supermarket_Map.usd` (Unreal export, Z-up, cm, all prims under `/Root`,
-  building mesh `/Root/SM_SMBuilding`, USD references use ABSOLUTE paths).
-- Data: `/home/saumy/Works/Unreal/For_Digitaltwin/dt_data.json` (placeholder values keyed by prim path, hot-reloaded).
+- Repo: `/home/saumy/pranatree_work/hover.extensio.python` -> github.com/saumy007/DigitalTwin_FactoryFloor-Demo.
+  Extension: `exts/hover.extension.python/` (python module `hover_extension_python_python`). Start with `scripts/run.sh`.
+- Stage: `<repo>/stage/Supermarket_Map.usd` (not in git; GitHub release zip via `scripts/get_stage.sh`). Unreal export,
+  Z-up, cm, all prims under `/Root`, building mesh `/Root/SM_SMBuilding`. All USD references are RELATIVE
+  (only `info:unreal:sourceAsset` metadata holds `/Game/...` names; never loaded). Original copy:
+  `/home/saumy/Works/Unreal/For_Digitaltwin/` (legacy fallback in `paths.py`).
+- Data: `<repo>/data/dt_data.json` (placeholder values keyed by prim path, hot-reloaded). Paths resolved in `paths.py`.
 
 ## Modules
 - `dt_info_panels.py` - hover/select info panels (shelves, fridges, vending, lights) drawn with omni.ui.scene.
 - `dt_heatmap.py` - placeholder customers, floor heatmap, most-visited aisles, "Store Insights" window.
-- `extension.py` - starts both on load (settings `panels_autostart`, `heatmap_autostart`), menu + window.
+- `extension.py` - starts both on load (settings `panels_autostart`, `heatmap_autostart`), opens the stage on startup
+  (`stage_path`, `open_stage_on_startup`), menu + window.
+- `paths.py` - repo-relative locations of data file and stage (no omni imports).
 - `ui_builder.py` - window: "Show Info Panels" / "Show Heatmap" switches, data file path.
 
 ## Hard rules (learned from crashes in Isaac Sim 5.0)

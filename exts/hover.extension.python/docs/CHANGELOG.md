@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.3.0] - 2026-10-01
+### Changed
+- Repo layout: extension moved to `exts/hover.extension.python/` (folder name now matches the extension name).
+- Data file defaults to `<repo>/data/dt_data.json` instead of a hardcoded absolute path (`paths.py`);
+  relative setting values are resolved against the repo root.
+### Added
+- Settings `stage_path` / `open_stage_on_startup`: opens `<repo>/stage/Supermarket_Map.usd` when Isaac Sim starts
+  with no stage open.
+- `scripts/run.sh` (start Isaac Sim with the extension) and `scripts/get_stage.sh` (download the stage release).
+
 ## [1.2.0] - 2026-09-30
 ### Added
 - Heatmap + placeholder customers (dt_heatmap.py) now part of the extension; "Show Heatmap" switch in the window.

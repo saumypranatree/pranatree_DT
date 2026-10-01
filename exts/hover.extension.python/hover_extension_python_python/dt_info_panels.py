@@ -38,7 +38,12 @@ from omni.ui import scene as sc
 from pxr import Sdf, Usd, UsdGeom, UsdLux
 
 # ------------------------------------------------------------------ settings
-DATA_FILE = "/home/saumy/Works/Unreal/For_Digitaltwin/dt_data.json"
+try:
+    from .paths import default_data_file
+
+    DATA_FILE = default_data_file()  # <repo>/data/dt_data.json
+except ImportError:  # pasted into the Script Editor (no package) - set your path here
+    DATA_FILE = "/home/saumy/Works/Unreal/For_Digitaltwin/dt_data.json"
 INCLUDE_ALL_USD_LIGHTS = True  # also show panels for every real USD light prim in the stage
 MAX_QUERY_HZ = 30.0            # max hover scene queries per second
 VALUE_REFRESH_S = 0.5          # how often the drifting values are updated

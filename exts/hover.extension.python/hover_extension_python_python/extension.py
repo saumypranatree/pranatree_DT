@@ -27,6 +27,7 @@ which data file is used.
 
 import asyncio
 import gc
+import os
 
 import carb
 import carb.settings
@@ -34,11 +35,12 @@ import omni.ext
 import omni.kit.actions.core
 import omni.kit.app
 import omni.ui as ui
+import omni.usd
 from isaacsim.gui.components.element_wrappers import ScrollingWindow
 from isaacsim.gui.components.menu import MenuItemDescription
 from omni.kit.menu.utils import add_menu_items, remove_menu_items
 
-from . import dt_heatmap, dt_info_panels
+from . import dt_heatmap, dt_info_panels, paths
 from .global_variables import EXTENSION_DESCRIPTION, EXTENSION_TITLE
 from .ui_builder import UIBuilder
 
@@ -68,9 +70,18 @@ class Extension(omni.ext.IExt):
     def on_startup(self, ext_id: str):
         self.ext_id = ext_id
         self._task = None
+        self._stage_task = None
 
-        # Data file: extension setting (config/extension.toml), else the default in dt_info_panels.py
-        self._data_file = _setting(ext_id, "data_file", dt_info_panels.DATA_FILE)
+        # Data file: extension setting (config/extension.toml / command line), else <repo>/data/dt_data.json
+        data_file = _setting(ext_id, "data_file")
+        self._data_file = paths.resolve(data_file) if data_file else paths.default_data_file()
+
+        # Open the store stage, but only while Isaac Sim is starting up: enabling the extension
+        # later must never replace a stage the user is working on.
+        if _setting(ext_id, "open_stage_on_startup", False) and not omni.kit.app.get_app().is_app_ready():
+            stage_path = _setting(ext_id, "stage_path")
+            stage_path = paths.resolve(stage_path) if stage_path else paths.default_stage()
+            self._stage_task = asyncio.ensure_future(self._open_stage_when_ready(stage_path))
 
         # Main functionality starts immediately
         if _setting(ext_id, "panels_autostart", True):
@@ -103,9 +114,10 @@ class Extension(omni.ext.IExt):
         omni.kit.actions.core.get_action_registry().deregister_action(
             self.ext_id, f"CreateUIExtension:{EXTENSION_TITLE}"
         )
-        if self._task is not None:
-            self._task.cancel()
-            self._task = None
+        for task in (self._task, self._stage_task):
+            if task is not None:
+                task.cancel()
+        self._task = self._stage_task = None
         self.ui_builder.cleanup()
         if self._window:
             self._window.visible = False
@@ -114,6 +126,26 @@ class Extension(omni.ext.IExt):
         dt_heatmap.stop()
         dt_info_panels.stop()
         gc.collect()
+
+    # ---------------------------------------------------------------- stage
+    async def _open_stage_when_ready(self, stage_path: str):
+        app = omni.kit.app.get_app()
+        while not app.is_app_ready():
+            await app.next_update_async()
+        for _ in range(10):  # let Isaac Sim finish creating its own startup stage first
+            await app.next_update_async()
+        ctx = omni.usd.get_context()
+        stage = ctx.get_stage()
+        if stage is not None and not stage.GetRootLayer().anonymous:
+            return  # a stage was already opened (e.g. from the command line) - leave it alone
+        if not os.path.isfile(stage_path):
+            carb.log_warn(
+                f"[{EXTENSION_TITLE}] stage not found: {stage_path} - download the stage zip from the "
+                "GitHub release and unzip it into <repo>/stage/, or set the stage_path setting"
+            )
+            return
+        carb.log_warn(f"[{EXTENSION_TITLE}] opening stage {stage_path}")
+        await ctx.open_stage_async(stage_path)
 
     # ---------------------------------------------------------------- window
     def _menu_callback(self):
