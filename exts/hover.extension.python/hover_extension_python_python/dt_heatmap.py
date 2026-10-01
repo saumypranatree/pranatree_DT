@@ -8,7 +8,8 @@ What it shows
       walking pace and turn smoothly.
     * A floor heatmap built from where those customers walk and stop:
       green = few people, yellow = medium, red = most people. Floor nobody uses stays clear.
-    * The TOP_AISLES_MARKED most visited shelf aisles outlined on the floor with a label.
+    * The TOP_AISLES_MARKED most visited shelf aisles outlined on the floor with a small rank badge
+      (#1 / #2 / #3); their details (visits / hour, top item) are listed in Store Insights.
     * A "Store Insights (placeholder)" window: customers (carts / baskets), time in store, visits per
       zone, checkout queues and waiting times, busiest aisles, best-selling products, on/off switches.
 
@@ -62,6 +63,7 @@ HEAT_FLIP_V = False           # True if the heat image shows up mirrored north <
 HEAT_TEXTURE = "dt_heatmap"   # in-scene mode: material texture "dynamic://dt_heatmap" (lives in memory)
 LABEL_REDRAW_S = 5.0          # how often the most-visited-aisle labels are checked
 TOP_AISLES_MARKED = 3
+BADGE_LIFT_M = 2.4            # rank badge height above the floor (just above the shelves)
 HEAT_LIFT_M = 0.03            # heatmap height above the floor
 LAYOUT_SCALE = 2.0            # same screen-space correction as dt_info_panels.py
 DOT_RADIUS_M = {"cart": 0.35, "basket": 0.24}   # customer dots, lying flat on the floor
@@ -410,25 +412,19 @@ class DTHeatmap:
                 )
 
     def _redraw_labels(self):
+        """Top aisles: coloured outline on the floor + one small "#N" badge above the aisle. Badges are tiny
+        on purpose, so neighbouring aisles never clutter (details are in Store Insights). Redrawn only when
+        the ranking changes."""
         if not self._show["aisles"]:
             return
         ranked = [a for a in self.sim.top_aisles(TOP_AISLES_MARKED) if a.visits > 0]
-        labels = []
-        for rank, aisle in enumerate(ranked):
-            top_item = max(aisle.items, key=lambda i: self.sim.sales.get(i, 0)) if aisle.items else "-"
-            labels.append((aisle, rank, (
-                "#1 MOST VISITED" if rank == 0 else f"#{rank + 1} VISITED",
-                f"{aisle.name}  ({' / '.join(aisle.fixtures)})",
-                f"{self.sim.visits_per_hour(aisle):.0f} visits / hour",
-                f"Top item: {top_item}",
-            )))
-        key = [(a.name, rank, text) for a, rank, text in labels]
+        key = [a.name for a in ranked]
         if key == self._last_labels:
             return
         self._last_labels = key
         self._aisle_xf.clear()
         with self._aisle_xf:
-            for aisle, rank, text in labels:
+            for rank, aisle in enumerate(ranked):
                 color = _rgba(RANK_COLORS[min(rank, len(RANK_COLORS) - 1)])
                 r0, r1, r2, r3 = aisle.rect
                 corners = [(r0, r1), (r2, r1), (r2, r3), (r0, r3)]
@@ -436,12 +432,11 @@ class DTHeatmap:
                     p, q = corners[k], corners[(k + 1) % 4]
                     sc.Line(self.lay.world(p[0], p[1], 0.05), self.lay.world(q[0], q[1], 0.05), color=color,
                             thickness=4 if rank == 0 else 2.5)
-                lines = [(text[0], color, 15), (text[1], C_TEXT, 13), (text[2], C_TEXT, 13), (text[3], C_MUTED, 12)]
-                anchor = self.lay.world(aisle.center[0], aisle.center[1], 2.4)
+                anchor = self.lay.world(aisle.center[0], aisle.center[1], BADGE_LIFT_M)
                 with sc.Transform(transform=sc.Matrix44.get_translation_matrix(*anchor)):
                     with sc.Transform(look_at=sc.Transform.LookAt.CAMERA):
                         with sc.Transform(scale_to=sc.Space.SCREEN):
-                            _label_panel(lines, color)
+                            _rank_badge(f"#{rank + 1}", color)
 
     # ---------------------------------------------------------------- "usd" mode: heat + customers in the scene
     def _omnipbr(self, stage, path, inputs):
@@ -812,8 +807,8 @@ class DTHeatmap:
                     ui.Label("Checkouts (waiting now / avg. wait)", style={"font_size": 15})
                     L["checkouts"] = [self._bar_row(value_width=110) for _ in range(6)]
                     ui.Spacer(height=6)
-                    ui.Label("Most visited aisles", style={"font_size": 15})
-                    L["aisles"] = [self._bar_row() for _ in range(6)]
+                    ui.Label("Most visited aisles (visits per hour)", style={"font_size": 15})
+                    L["aisles"] = [self._bar_row(value_width=70, name_width=220) for _ in range(6)]
                     ui.Spacer(height=6)
                     ui.Label("Best-selling products (units)", style={"font_size": 15})
                     L["products"] = [self._bar_row() for _ in range(8)]
@@ -832,9 +827,9 @@ class DTHeatmap:
                                 "#%02X%02X%02X" % (int(r * 255), int(g * 255), int(b * 255)))})
                         ui.Label(" high", width=0, style={"font_size": 12})
 
-    def _bar_row(self, value_width=50):
+    def _bar_row(self, value_width=50, name_width=150):
         with ui.HStack(height=20, spacing=6):
-            name = ui.Label("", width=150, elided_text=True)
+            name = ui.Label("", width=name_width, elided_text=True)
             with ui.ZStack():
                 ui.Rectangle(style={"background_color": 0xFF3A322B})
                 with ui.HStack():
@@ -916,7 +911,11 @@ class DTHeatmap:
             else (c.label, 0, "closed") for c in cos
         ])
         ranked = s.top_aisles()
-        self._fill_bars(L["aisles"], [(f"{k + 1}. {a.name}", a.visits, str(a.visits)) for k, a in enumerate(ranked)],
+        def top_item(a):
+            return max(a.items, key=lambda i: s.sales.get(i, 0)) if a.items else "-"
+
+        self._fill_bars(L["aisles"], [(f"#{k + 1} {a.name} - top: {top_item(a)}", a.visits,
+                                       f"{s.visits_per_hour(a):.0f} / h") for k, a in enumerate(ranked)],
                         colors=[_rgba(c) for c in RANK_COLORS])
         best = s.sales.most_common(len(L["products"]))
         self._fill_bars(L["products"], [(f"{k + 1}. {n}", v, str(v)) for k, (n, v) in enumerate(best)])
@@ -928,25 +927,13 @@ def _abgr(c):
     return (a << 24) | (b << 16) | (g << 8) | r
 
 
-def _label_panel(lines, accent, pad=10, line_h=20):
-    """Small screen-space panel (same scale handling as dt_info_panels.py)."""
+def _rank_badge(text, color):
+    """Small screen-space badge, e.g. "#1": coloured pill, white outline, white text (~40 x 24 px)."""
     S = LAYOUT_SCALE
-    width = max(len(t) * size * (0.72 if t.isupper() else 0.62) for t, _, size in lines) + 2 * pad
-    height = len(lines) * line_h + pad
-    lift = 30
-
-    def xl(x, y):
-        return sc.Matrix44.get_translation_matrix(x * S, y * S, 0)
-
-    sc.Line([0, 0, 0], [0, lift * S, 0], color=accent, thickness=2)
-    with sc.Transform(transform=xl(0, lift + height / 2.0)):
-        sc.Rectangle(width=width * S, height=height * S, color=C_BG)
-        sc.Rectangle(width=width * S, height=height * S, color=accent, wireframe=True, thickness=1.5)
-    y = lift + height - pad / 2.0 - line_h / 2.0
-    for text, color, size in lines:
-        with sc.Transform(transform=xl(-width / 2.0 + pad, y)):
-            sc.Label(text, color=color, size=size, alignment=ui.Alignment.LEFT_CENTER)
-        y -= line_h
+    w, h = 18 + len(text) * 9, 24
+    sc.Rectangle(width=w * S, height=h * S, color=color)
+    sc.Rectangle(width=w * S, height=h * S, color=C_WHITE, wireframe=True, thickness=1.5)
+    sc.Label(text, color=C_WHITE, size=15, alignment=ui.Alignment.CENTER)
 
 
 # ------------------------------------------------------------------ single global instance

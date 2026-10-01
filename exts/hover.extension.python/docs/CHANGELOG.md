@@ -1,6 +1,10 @@
 # Changelog
 
 ## [1.8.0] - 2026-10-01
+### Changed
+- Most visited aisles: floor outline + small "#1 / #2 / #3" badge instead of large floating labels that
+  overlapped for neighbouring aisles; details (top item, visits / hour) are in the Store Insights list.
+  Badges are redrawn only when the ranking changes.
 ### Added
 - Cameras in Store Insights: "Camera 1" (view of /Root/Camera), "Camera 2" (top-down, 93.6 m above the store, lens
   fitted so the building fills the viewport) and "Reset cameras". A button glides Kit's perspective camera to the
