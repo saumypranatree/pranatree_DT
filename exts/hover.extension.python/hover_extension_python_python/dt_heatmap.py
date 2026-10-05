@@ -76,6 +76,11 @@ _FRAME_ID = "dt_heatmap_frame"
 _SESSION_ROOT = "/DT_Heatmap"
 _FRACTIONAL_OPACITY = "/rtx/raytracing/fractionalCutoutOpacity"  # RTX: soft (not cut-out) transparency
 _WINDOW_TITLE = "Store Insights (placeholder)"
+WINDOW_TITLE = _WINDOW_TITLE
+STREAM_PANEL_WIDTH = 420        # stream layout: Store Insights floats top-right over the viewport
+STREAM_PANEL_MARGIN = 12
+STREAM_PANEL_BG = 0xC0181818    # semi-transparent dark background (0xAABBGGRR)
+_stream_layout = False          # set by extension.py when started with run_stream.sh
 _PERSP = "/OmniverseKit_Persp"   # Kit's own perspective camera (session layer) - the one the glide moves
 CAMERA1_PRIM = "/Root/Camera"   # Camera 1 default view (read only, never moved)
 BUILDING_PRIM = "/Root/SM_SMBuilding"   # Camera 2 lens is fitted to this prim's bounding box
@@ -155,6 +160,7 @@ class DTHeatmap:
         self._glow = GLOW
         self._rig = camera_rig.CameraRig(cameras_file())
         self._cam_buttons = {}
+        self._placed_for = None      # main-window size the Store Insights window was placed for
         self._last_labels = None
         self._mode = HEATMAP_MODE
         self.info = {}
@@ -173,6 +179,8 @@ class DTHeatmap:
         self._sub = _subscribe_update(self._on_update)
         self._build_window()
         self._update_camera_ui()
+        if _stream_layout:
+            self.apply_stream_layout()
         _log(f"started ({self._mode} mode) - data file: {self._data_file}")
 
     def stop(self):
@@ -281,6 +289,38 @@ class DTHeatmap:
         if now - self._last_window > 1.0:
             self._last_window = now
             self._update_window()
+            if _stream_layout:
+                self._place_stream_window()
+
+    # ---------------------------------------------------------------- stream layout
+    def apply_stream_layout(self):
+        """Streaming: Store Insights floats over the viewport (no docking, see-through background). The
+        title bar stays, so its arrow folds the window to one line."""
+        w = self._window
+        if w is None:
+            return
+        if w.docked:
+            w.undock()
+        w.flags = w.flags | ui.WINDOW_FLAGS_NO_DOCKING | ui.WINDOW_FLAGS_NO_BACKGROUND
+        w.visible = True
+        self._placed_for = None
+        self._place_stream_window()
+
+    def _place_stream_window(self):
+        """Top-right corner of the main window; re-placed only when the stream size changes (so a user
+        who drags the window is not fought every second)."""
+        w = self._window
+        if w is None:
+            return
+        size = (int(ui.Workspace.get_main_window_width()), int(ui.Workspace.get_main_window_height()))
+        if size == self._placed_for or size[0] <= 0 or size[1] <= 0:
+            return
+        self._placed_for = size
+        w.visible = True
+        w.width = STREAM_PANEL_WIDTH
+        w.height = max(200, min(760, size[1] - 2 * STREAM_PANEL_MARGIN))
+        w.position_x = max(0, size[0] - STREAM_PANEL_WIDTH - STREAM_PANEL_MARGIN)
+        w.position_y = STREAM_PANEL_MARGIN
 
     # ---------------------------------------------------------------- viewport overlay (three layers)
     def _ensure_view(self):
@@ -759,73 +799,75 @@ class DTHeatmap:
         self._window = ui.Window(_WINDOW_TITLE, width=400, height=760)
         L = self._labels
         with self._window.frame:
-            with ui.ScrollingFrame():
-                with ui.VStack(spacing=6, height=0):
-                    ui.Label("All numbers are PLACEHOLDER (simulated customers)",
-                             style={"color": 0xFF8AA0B0, "font_size": 12})
-                    L["status"] = ui.Label("", style={"color": 0xFF20B0FF, "font_size": 12})
-                    ui.Label("Cameras", style={"font_size": 15})
-                    with ui.HStack(height=26, spacing=6):
-                        for name in camera_rig.CAMERA_NAMES:
-                            self._cam_buttons[name] = ui.Button(name, clicked_fn=lambda n=name: self._on_camera(n))
-                        ui.Button("Reset cameras", clicked_fn=self._reset_cameras)
-                    L["camera_status"] = ui.Label("", style={"color": 0xFF8AA0B0, "font_size": 12})
-                    for key, text in (("heat", "Heatmap"), ("customers", "Customers"), ("aisles", "Most visited aisles")):
+            with ui.ZStack():
+                ui.Rectangle(style={"background_color": STREAM_PANEL_BG})
+                with ui.ScrollingFrame():
+                    with ui.VStack(spacing=6, height=0):
+                        ui.Label("All numbers are PLACEHOLDER (simulated customers)",
+                                 style={"color": 0xFF8AA0B0, "font_size": 12})
+                        L["status"] = ui.Label("", style={"color": 0xFF20B0FF, "font_size": 12})
+                        ui.Label("Cameras", style={"font_size": 15})
+                        with ui.HStack(height=26, spacing=6):
+                            for name in camera_rig.CAMERA_NAMES:
+                                self._cam_buttons[name] = ui.Button(name, clicked_fn=lambda n=name: self._on_camera(n))
+                            ui.Button("Reset cameras", clicked_fn=self._reset_cameras)
+                        L["camera_status"] = ui.Label("", style={"color": 0xFF8AA0B0, "font_size": 12})
+                        for key, text in (("heat", "Heatmap"), ("customers", "Customers"), ("aisles", "Most visited aisles")):
+                            with ui.HStack(height=22):
+                                cb = ui.CheckBox(width=22)
+                                cb.model.set_value(self._show[key])
+                                cb.model.add_value_changed_fn(lambda m, k=key: self._toggle(k, m.get_value_as_bool()))
+                                ui.Label(text)
                         with ui.HStack(height=22):
                             cb = ui.CheckBox(width=22)
-                            cb.model.set_value(self._show[key])
-                            cb.model.add_value_changed_fn(lambda m, k=key: self._toggle(k, m.get_value_as_bool()))
-                            ui.Label(text)
-                    with ui.HStack(height=22):
-                        cb = ui.CheckBox(width=22)
-                        cb.model.set_value(self._mode == "usd")
-                        cb.model.add_value_changed_fn(lambda m: self._set_mode("usd" if m.get_value_as_bool() else "overlay"))
-                        ui.Label("Heatmap + customers inside the scene (hidden behind walls)")
-                    with ui.HStack(height=22, spacing=6):
-                        ui.Label("Glow", width=40)
-                        glow = ui.FloatSlider(min=0.0, max=GLOW_MAX, step=10.0)
-                        glow.model.set_value(self._glow)
-                        glow.model.add_value_changed_fn(lambda m: self._set_glow(m.get_value_as_float()))
-                    ui.Button("Reset placeholder data", height=26, clicked_fn=self._reset)
-                    ui.Spacer(height=4)
-                    ui.Label("Store size (measured from the stage)", style={"font_size": 15})
-                    for key, text in (("building", "Building"), ("floor_area", "Customer floor"), ("walkable", "Walkable")):
-                        with ui.HStack(height=20):
-                            ui.Label(text, width=100)
-                            L["info_" + key] = ui.Label("-", alignment=ui.Alignment.RIGHT_CENTER)
-                    ui.Spacer(height=4)
-                    for key, text in (("customers", "Customers in store"), ("trip", "Avg. time in store"),
-                                      ("visits", "Visits (all zones)"), ("dwell", "Avg. stop time"),
-                                      ("period", "Simulated period")):
-                        with ui.HStack(height=20):
-                            ui.Label(text)
-                            L[key] = ui.Label("-", alignment=ui.Alignment.RIGHT_CENTER, width=170)
-                    ui.Spacer(height=6)
-                    ui.Label("Visits per zone (per hour)", style={"font_size": 15})
-                    L["zones"] = [self._bar_row() for _ in ZONE_ORDER]
-                    ui.Spacer(height=6)
-                    ui.Label("Checkouts (waiting now / avg. wait)", style={"font_size": 15})
-                    L["checkouts"] = [self._bar_row(value_width=110) for _ in range(6)]
-                    ui.Spacer(height=6)
-                    ui.Label("Most visited aisles (visits per hour)", style={"font_size": 15})
-                    L["aisles"] = [self._bar_row(value_width=70, name_width=220) for _ in range(6)]
-                    ui.Spacer(height=6)
-                    ui.Label("Best-selling products (units)", style={"font_size": 15})
-                    L["products"] = [self._bar_row() for _ in range(8)]
-                    ui.Spacer(height=6)
-                    with ui.HStack(height=16):
-                        ui.Label("Customers:", width=72, style={"font_size": 12})
-                        for kind, text in (("cart", " cart   "), ("basket", " basket")):
-                            ui.Circle(width=12, height=12, style={"background_color": C_CUSTOMER[kind]})
-                            ui.Label(text, width=0, style={"font_size": 12})
-                    with ui.HStack(height=16):
-                        ui.Label("Heat:", width=40, style={"font_size": 12})
-                        ui.Label("low ", width=0, style={"font_size": 12})
-                        for t in (0.0, 0.25, 0.5, 0.75, 1.0):
-                            r, g, b = heat_color(t)
-                            ui.Rectangle(width=22, style={"background_color": _rgba(
-                                "#%02X%02X%02X" % (int(r * 255), int(g * 255), int(b * 255)))})
-                        ui.Label(" high", width=0, style={"font_size": 12})
+                            cb.model.set_value(self._mode == "usd")
+                            cb.model.add_value_changed_fn(lambda m: self._set_mode("usd" if m.get_value_as_bool() else "overlay"))
+                            ui.Label("Heatmap + customers inside the scene (hidden behind walls)")
+                        with ui.HStack(height=22, spacing=6):
+                            ui.Label("Glow", width=40)
+                            glow = ui.FloatSlider(min=0.0, max=GLOW_MAX, step=10.0)
+                            glow.model.set_value(self._glow)
+                            glow.model.add_value_changed_fn(lambda m: self._set_glow(m.get_value_as_float()))
+                        ui.Button("Reset placeholder data", height=26, clicked_fn=self._reset)
+                        ui.Spacer(height=4)
+                        ui.Label("Store size (measured from the stage)", style={"font_size": 15})
+                        for key, text in (("building", "Building"), ("floor_area", "Customer floor"), ("walkable", "Walkable")):
+                            with ui.HStack(height=20):
+                                ui.Label(text, width=100)
+                                L["info_" + key] = ui.Label("-", alignment=ui.Alignment.RIGHT_CENTER)
+                        ui.Spacer(height=4)
+                        for key, text in (("customers", "Customers in store"), ("trip", "Avg. time in store"),
+                                          ("visits", "Visits (all zones)"), ("dwell", "Avg. stop time"),
+                                          ("period", "Simulated period")):
+                            with ui.HStack(height=20):
+                                ui.Label(text)
+                                L[key] = ui.Label("-", alignment=ui.Alignment.RIGHT_CENTER, width=170)
+                        ui.Spacer(height=6)
+                        ui.Label("Visits per zone (per hour)", style={"font_size": 15})
+                        L["zones"] = [self._bar_row() for _ in ZONE_ORDER]
+                        ui.Spacer(height=6)
+                        ui.Label("Checkouts (waiting now / avg. wait)", style={"font_size": 15})
+                        L["checkouts"] = [self._bar_row(value_width=110) for _ in range(6)]
+                        ui.Spacer(height=6)
+                        ui.Label("Most visited aisles (visits per hour)", style={"font_size": 15})
+                        L["aisles"] = [self._bar_row(value_width=70, name_width=220) for _ in range(6)]
+                        ui.Spacer(height=6)
+                        ui.Label("Best-selling products (units)", style={"font_size": 15})
+                        L["products"] = [self._bar_row() for _ in range(8)]
+                        ui.Spacer(height=6)
+                        with ui.HStack(height=16):
+                            ui.Label("Customers:", width=72, style={"font_size": 12})
+                            for kind, text in (("cart", " cart   "), ("basket", " basket")):
+                                ui.Circle(width=12, height=12, style={"background_color": C_CUSTOMER[kind]})
+                                ui.Label(text, width=0, style={"font_size": 12})
+                        with ui.HStack(height=16):
+                            ui.Label("Heat:", width=40, style={"font_size": 12})
+                            ui.Label("low ", width=0, style={"font_size": 12})
+                            for t in (0.0, 0.25, 0.5, 0.75, 1.0):
+                                r, g, b = heat_color(t)
+                                ui.Rectangle(width=22, style={"background_color": _rgba(
+                                    "#%02X%02X%02X" % (int(r * 255), int(g * 255), int(b * 255)))})
+                            ui.Label(" high", width=0, style={"font_size": 12})
 
     def _bar_row(self, value_width=50, name_width=150):
         with ui.HStack(height=20, spacing=6):
@@ -943,6 +985,15 @@ def start(data_file=None):
     inst.start()
     setattr(builtins, _GLOBAL_HANDLE, inst)
     return inst
+
+
+def set_stream_layout(on=True):
+    """Stream layout on/off for the running instance and for instances started later."""
+    global _stream_layout
+    _stream_layout = bool(on)
+    inst = getattr(builtins, _GLOBAL_HANDLE, None)
+    if inst is not None and on:
+        inst.apply_stream_layout()
 
 
 def is_running():

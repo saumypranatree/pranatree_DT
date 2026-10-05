@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.9.0] - 2026-10-05
+### Added
+- Stream layout (setting `stream_layout`, turned on by `scripts/run_stream.sh`): all panels except the viewport are
+  hidden so the docked viewport fills the streamed picture; main menu bar, status bar, viewport toolbar / tab and the
+  FPS / GPU HUD are hidden; Store Insights floats top-right (420 px, follows stream resizes, stays where the user
+  drags it). Kit's /app/window/hideUi is NOT used - it also hides floating windows.
+- Setting `stream_lighting` (default "camera"): lighting mode for the stream, because the store's sky light has
+  intensity 0 and "stage" lighting looks almost black.
+
 ## [1.8.0] - 2026-10-01
 ### Changed
 - Most visited aisles: floor outline + small "#1 / #2 / #3" badge instead of large floating labels that

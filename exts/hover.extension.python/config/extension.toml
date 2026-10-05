@@ -1,5 +1,5 @@
 [package]
-version = "1.8.0"
+version = "1.9.0"
 category = "Simulation"
 title = "hover.extension.python"
 description = "Digital twin info panels: hover or select shelves, refrigerators, vending machine and lights to see their data"
@@ -36,3 +36,9 @@ exts."hover.extension.python".open_stage_on_startup = true
 # Start the info panels / the heatmap (placeholder customers) when the extension loads.
 exts."hover.extension.python".panels_autostart = true
 exts."hover.extension.python".heatmap_autostart = true
+# Streaming (scripts/run_stream.sh sets it): other panels, menu / status bar, viewport toolbar and HUD hidden,
+# Store Insights floats top-right over it. Normal runs keep the full editor layout.
+exts."hover.extension.python".stream_layout = false
+# Streaming lighting mode: "camera" (headlight - the store's sky light has intensity 0, "stage" looks almost
+# black), "stage", "off", or "" to leave the viewport's Lighting menu as it is.
+exts."hover.extension.python".stream_lighting = "camera"

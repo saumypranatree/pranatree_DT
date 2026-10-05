@@ -40,4 +40,6 @@ fi
 echo "Isaac Sim (streaming): $ISAACSIM_PATH"
 echo "Extension: $REPO/exts/$EXT_NAME"
 echo "When the log says the app is ready, open the web client: cd web && npm run dev -> http://localhost:5173"
-exec "$ISAACSIM_PATH/isaac-sim.streaming.sh" --ext-folder "$REPO/exts" --enable "$EXT_NAME" "$@"
+# stream_layout: viewport fills the streamed picture, Store Insights floats top-right (see extension.py)
+exec "$ISAACSIM_PATH/isaac-sim.streaming.sh" --ext-folder "$REPO/exts" --enable "$EXT_NAME" \
+    --/exts/$EXT_NAME/stream_layout=true "$@"

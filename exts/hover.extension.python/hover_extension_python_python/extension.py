@@ -83,6 +83,14 @@ class Extension(omni.ext.IExt):
             stage_path = paths.resolve(stage_path) if stage_path else paths.default_stage()
             self._stage_task = asyncio.ensure_future(self._open_stage_when_ready(stage_path))
 
+        # Streaming (scripts/run_stream.sh): viewport fills the picture, Store Insights floats over it
+        self._layout_task = None
+        self._stream_lighting = str(_setting(ext_id, "stream_lighting", "camera") or "")
+        self._lit_stage = None
+        if _setting(ext_id, "stream_layout", False):
+            dt_heatmap.set_stream_layout(True)
+            self._layout_task = asyncio.ensure_future(self._apply_stream_layout())
+
         # Main functionality starts immediately
         if _setting(ext_id, "panels_autostart", True):
             dt_info_panels.start(data_file=self._data_file)
@@ -114,10 +122,10 @@ class Extension(omni.ext.IExt):
         omni.kit.actions.core.get_action_registry().deregister_action(
             self.ext_id, f"CreateUIExtension:{EXTENSION_TITLE}"
         )
-        for task in (self._task, self._stage_task):
+        for task in (self._task, self._stage_task, getattr(self, "_layout_task", None)):
             if task is not None:
                 task.cancel()
-        self._task = self._stage_task = None
+        self._task = self._stage_task = self._layout_task = None
         self.ui_builder.cleanup()
         if self._window:
             self._window.visible = False
@@ -146,6 +154,74 @@ class Extension(omni.ext.IExt):
             return
         carb.log_warn(f"[{EXTENSION_TITLE}] opening stage {stage_path}")
         await ctx.open_stage_async(stage_path)
+
+    # ---------------------------------------------------------------- stream layout
+    async def _apply_stream_layout(self):
+        """Streaming: only the viewport + Store Insights are shown. Every other panel is hidden, so the docked
+        viewport grows to fill the main window (docked windows always stay behind floating ones, so Store
+        Insights stays on top). Main menu bar, status bar, viewport toolbar / tab and the FPS / GPU text are
+        hidden too. (Kit's own /app/window/hideUi mode also hides floating windows, so it is not used.)
+        Repeated for ~20 s because some panels appear late during startup."""
+        app = omni.kit.app.get_app()
+        while not app.is_app_ready():
+            await app.next_update_async()
+        for k in range(10):
+            for _ in range(60 if k else 30):
+                await app.next_update_async()
+            self._stream_layout_pass(log=k in (0, 9))
+
+    def _stream_layout_pass(self, log=False):
+        keep = {"Viewport", "DockSpace", dt_heatmap.WINDOW_TITLE}
+        hidden = []
+        for w in ui.Workspace.get_windows():
+            if w.title not in keep and w.visible:
+                w.visible = False
+                hidden.append(w.title)
+        try:
+            import omni.kit.mainwindow
+
+            main = omni.kit.mainwindow.get_main_window()
+            main.get_main_menu_bar().visible = False
+            main.get_status_bar_frame().visible = False
+        except Exception as exc:
+            carb.log_warn(f"[{EXTENSION_TITLE}] stream layout: menu / status bar: {exc}")
+        try:
+            from omni.kit.viewport.utility import get_active_viewport_window
+
+            vw = get_active_viewport_window()
+            if vw is not None:
+                vw.dock_tab_bar_enabled = False
+                bar = vw._find_viewport_layer("Menubar", "menubar")   # viewport toolbar (as Kit's hide-UI does)
+                if bar is not None:
+                    bar.visible = False
+                carb.settings.get_settings().set(f"/persistent/app/viewport/{vw.viewport_api.id}/hud/visible", False)
+        except Exception as exc:
+            carb.log_warn(f"[{EXTENSION_TITLE}] stream layout: viewport toolbar / HUD: {exc}")
+        dt_heatmap.set_stream_layout(True)   # Store Insights floating top-right
+        self._apply_stream_lighting()
+        if log or hidden:
+            shown = [w.title for w in ui.Workspace.get_windows() if w.visible]
+            carb.log_warn(f"[{EXTENSION_TITLE}] stream layout: hid {hidden} - visible: {shown}")
+
+    def _apply_stream_lighting(self):
+        """The store's sky light has intensity 0, so "stage" lighting looks almost black in the stream.
+        Switch the viewport's lighting mode (as its Lighting menu does) once per opened store stage."""
+        if self._stream_lighting not in ("camera", "stage", "off"):
+            return
+        stage = omni.usd.get_context().get_stage()
+        if stage is None or stage.GetRootLayer().anonymous:
+            return
+        key = stage.GetRootLayer().identifier
+        if key == self._lit_stage:
+            return
+        action = omni.kit.actions.core.get_action_registry().get_action(
+            "omni.kit.viewport.menubar.lighting", f"set_lighting_mode_{self._stream_lighting}")
+        if action is None:
+            carb.log_warn(f"[{EXTENSION_TITLE}] stream layout: lighting action not found")
+            return
+        action.execute()
+        self._lit_stage = key
+        carb.log_warn(f"[{EXTENSION_TITLE}] stream layout: lighting mode '{self._stream_lighting}'")
 
     # ---------------------------------------------------------------- window
     def _menu_callback(self):
