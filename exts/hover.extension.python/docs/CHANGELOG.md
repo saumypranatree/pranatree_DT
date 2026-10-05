@@ -1,6 +1,9 @@
 # Changelog
 
 ## [1.9.0] - 2026-10-05
+### Fixed
+- Stream: dark grey rectangle over the shelf block was Kit's viewport grid (on in the Isaac-Sim Streaming
+  profile, drawn on the floor plane around the origin). The stream layout hides the grid and the axis gizmo.
 ### Added
 - Store look (`scene_look.py`, session layer only, removed on shutdown): the skylight glass over the shelf block
   (building sections 2 + 3, OmniGlass, 5-7 m up) is made invisible (`hide_ceiling_glass`), `/Root/SkyLight`

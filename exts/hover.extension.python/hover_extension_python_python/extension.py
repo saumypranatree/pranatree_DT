@@ -210,7 +210,13 @@ class Extension(omni.ext.IExt):
                 bar = vw._find_viewport_layer("Menubar", "menubar")   # viewport toolbar (as Kit's hide-UI does)
                 if bar is not None:
                     bar.visible = False
-                carb.settings.get_settings().set(f"/persistent/app/viewport/{vw.viewport_api.id}/hud/visible", False)
+                vp_key = f"/persistent/app/viewport/{vw.viewport_api.id}"
+                settings = carb.settings.get_settings()
+                settings.set(f"{vp_key}/hud/visible", False)
+                # The streaming profile shows the viewport grid: drawn on the floor plane around the origin it
+                # covered the shelf block with dark grey squares. Also hide the axis gizmo.
+                settings.set(f"{vp_key}/guide/grid/visible", False)
+                settings.set(f"{vp_key}/guide/axis/visible", False)
         except Exception as exc:
             carb.log_warn(f"[{EXTENSION_TITLE}] stream layout: viewport toolbar / HUD: {exc}")
         dt_heatmap.set_stream_layout(True)   # Store Insights floating top-right
