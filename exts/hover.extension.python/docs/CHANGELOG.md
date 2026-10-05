@@ -2,6 +2,10 @@
 
 ## [1.9.0] - 2026-10-05
 ### Added
+- Store look (`scene_look.py`, session layer only, removed on shutdown): the skylight glass over the shelf block
+  (building sections 2 + 3, OmniGlass, 5-7 m up) is made invisible (`hide_ceiling_glass`), `/Root/SkyLight`
+  (intensity 0 in the export) is raised to 1000 (`sky_light_intensity`), extra prims can be hidden (`hide_prims`).
+  Stream default lighting is now "stage" (store lights + sky): daylight exterior, interior not over-bright.
 - Stream layout (setting `stream_layout`, turned on by `scripts/run_stream.sh`): all panels except the viewport are
   hidden so the docked viewport fills the streamed picture; main menu bar, status bar, viewport toolbar / tab and the
   FPS / GPU HUD are hidden; Store Insights floats top-right (420 px, follows stream resizes, stays where the user

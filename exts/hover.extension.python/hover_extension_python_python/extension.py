@@ -40,11 +40,12 @@ from isaacsim.gui.components.element_wrappers import ScrollingWindow
 from isaacsim.gui.components.menu import MenuItemDescription
 from omni.kit.menu.utils import add_menu_items, remove_menu_items
 
-from . import dt_heatmap, dt_info_panels, paths
+from . import dt_heatmap, dt_info_panels, paths, scene_look
 from .global_variables import EXTENSION_DESCRIPTION, EXTENSION_TITLE
 from .ui_builder import UIBuilder
 
 
+SKY_LIGHT_PRIM = "/Root/SkyLight"   # sky dome of the Unreal export (intensity 0 in the file)
 _SETTINGS_NAMES = ("hover.extension.python",)  # name used in config/extension.toml [settings]
 
 
@@ -85,11 +86,22 @@ class Extension(omni.ext.IExt):
 
         # Streaming (scripts/run_stream.sh): viewport fills the picture, Store Insights floats over it
         self._layout_task = None
-        self._stream_lighting = str(_setting(ext_id, "stream_lighting", "camera") or "")
+        self._stream_lighting = str(_setting(ext_id, "stream_lighting", "stage") or "")
         self._lit_stage = None
         if _setting(ext_id, "stream_layout", False):
             dt_heatmap.set_stream_layout(True)
             self._layout_task = asyncio.ensure_future(self._apply_stream_layout())
+
+        # Look of the store (session layer only): hide the skylight glass, optional sky brightness
+        self._hide_glass = bool(_setting(ext_id, "hide_ceiling_glass", True))
+        self._sky = float(_setting(ext_id, "sky_light_intensity", -1.0))
+        self._hide_prims = [x.strip() for x in str(_setting(ext_id, "hide_prims", "") or "").split(",") if x.strip()]
+        self._look_touched = []
+        self._look_stage = None
+        self._stage_sub = omni.usd.get_context().get_stage_event_stream().create_subscription_to_pop(
+            self._on_stage_event, name="hover.extension.python.scene_look"
+        )
+        self._apply_scene_look()
 
         # Main functionality starts immediately
         if _setting(ext_id, "panels_autostart", True):
@@ -131,6 +143,10 @@ class Extension(omni.ext.IExt):
             self._window.visible = False
             self._window.destroy()
             self._window = None
+        self._stage_sub = None
+        stage = omni.usd.get_context().get_stage()
+        if stage is not None and self._look_touched:
+            scene_look.clear(stage, self._look_touched)
         dt_heatmap.stop()
         dt_info_panels.stop()
         gc.collect()
@@ -204,8 +220,9 @@ class Extension(omni.ext.IExt):
             carb.log_warn(f"[{EXTENSION_TITLE}] stream layout: hid {hidden} - visible: {shown}")
 
     def _apply_stream_lighting(self):
-        """The store's sky light has intensity 0, so "stage" lighting looks almost black in the stream.
-        Switch the viewport's lighting mode (as its Lighting menu does) once per opened store stage."""
+        """Set the viewport's lighting mode (as its Lighting menu does) once per opened store stage. Default
+        "stage": the store's own lights + /Root/SkyLight (raised by sky_light_intensity - 0 in the file, which
+        made "stage" look almost black)."""
         if self._stream_lighting not in ("camera", "stage", "off"):
             return
         stage = omni.usd.get_context().get_stage()
@@ -222,6 +239,38 @@ class Extension(omni.ext.IExt):
         action.execute()
         self._lit_stage = key
         carb.log_warn(f"[{EXTENSION_TITLE}] stream layout: lighting mode '{self._stream_lighting}'")
+
+    # ---------------------------------------------------------------- store look
+    def _on_stage_event(self, event):
+        if event.type == int(omni.usd.StageEventType.OPENED):
+            self._apply_scene_look()
+
+    def _apply_scene_look(self):
+        """Once per opened store stage: skylight glass invisible, optional sky intensity (session layer only)."""
+        stage = omni.usd.get_context().get_stage()
+        if stage is None or stage.GetRootLayer().anonymous:
+            return
+        key = stage.GetRootLayer().identifier
+        if key == self._look_stage:
+            return
+        self._look_stage = key
+        self._look_touched = []
+        try:
+            if self._hide_glass:
+                hidden = scene_look.hide_ceiling_glass(stage, dt_heatmap.BUILDING_PRIM)
+                self._look_touched += hidden
+                carb.log_warn(f"[{EXTENSION_TITLE}] ceiling glass hidden (session layer): {hidden}")
+            for path in self._hide_prims:
+                if scene_look.hide(stage, path):
+                    self._look_touched.append(path)
+                    carb.log_warn(f"[{EXTENSION_TITLE}] hidden (session layer): {path}")
+            if self._sky >= 0:
+                before = scene_look.set_sky(stage, SKY_LIGHT_PRIM, self._sky)
+                if before is not None:
+                    self._look_touched.append(SKY_LIGHT_PRIM)
+                    carb.log_warn(f"[{EXTENSION_TITLE}] sky light {SKY_LIGHT_PRIM}: {before} -> {self._sky}")
+        except Exception as exc:
+            carb.log_error(f"[{EXTENSION_TITLE}] could not apply the store look: {exc}")
 
     # ---------------------------------------------------------------- window
     def _menu_callback(self):

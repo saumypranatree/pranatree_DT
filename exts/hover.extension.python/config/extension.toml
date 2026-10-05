@@ -39,6 +39,13 @@ exts."hover.extension.python".heatmap_autostart = true
 # Streaming (scripts/run_stream.sh sets it): other panels, menu / status bar, viewport toolbar and HUD hidden,
 # Store Insights floats top-right over it. Normal runs keep the full editor layout.
 exts."hover.extension.python".stream_layout = false
-# Streaming lighting mode: "camera" (headlight - the store's sky light has intensity 0, "stage" looks almost
-# black), "stage", "off", or "" to leave the viewport's Lighting menu as it is.
-exts."hover.extension.python".stream_lighting = "camera"
+# Streaming lighting mode: "stage" (store lights + sky, see sky_light_intensity), "camera" (headlight),
+# "off", or "" to leave the viewport's Lighting menu as it is.
+exts."hover.extension.python".stream_lighting = "stage"
+# Store look, applied in the session layer when the store opens (the USD file is never changed):
+# hide the skylight glass over the shelves (it reflects the dark sky and hides the aisles from above),
+# set the intensity of /Root/SkyLight (0 in the export -> dark exterior; -1 = leave as it is),
+# and hide extra prims (comma-separated paths, e.g. "/Root/SM_Light02").
+exts."hover.extension.python".hide_ceiling_glass = true
+exts."hover.extension.python".sky_light_intensity = 1000.0
+exts."hover.extension.python".hide_prims = ""
