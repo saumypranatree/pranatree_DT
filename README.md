@@ -21,6 +21,17 @@ with an account that has access to the repo. The stage contains third-party Unre
 `isaac-sim.sh --ext-folder <repo>/exts --enable hover.extension.python`. To have it every time, add `<repo>/exts` under
 Window > Extensions > ☰ > Settings > Extension Search Paths and turn on AUTOLOAD for `hover.extension.python`.
 
+## View it in a web browser (local streaming)
+Isaac Sim runs without its own window and streams the viewport over WebRTC; a small web page shows the stream.
+```bash
+./scripts/run_stream.sh            # terminal 1: Isaac Sim streaming (close any other Isaac Sim first)
+cd web && npm install && npm run dev   # terminal 2: web client
+```
+Open **http://localhost:5173** in Chrome once terminal 1 has finished loading (first start downloads the streaming
+extensions - can take a few minutes). From another device on the same network: `npm run dev -- --host`, then open
+`http://<this-laptop-ip>:5173` (ports 49100/tcp and 47998/udp must be reachable). `?server=<ip>` in the URL streams
+from another machine. The web client was generated with NVIDIA's `npx @nvidia/create-ov-web-rtc-app` (local sample).
+
 ## Repository layout
 ```
 exts/hover.extension.python/   the Isaac Sim extension (config/extension.toml, python module, docs)
@@ -28,6 +39,8 @@ data/dt_data.json              placeholder data, keyed by prim path (hot-reloade
 data/cameras.json              camera views remembered by the Store Insights camera buttons (created on first use)
 stage/                         the USD stage - NOT in git, downloaded by scripts/get_stage.sh
 scripts/run.sh                 start Isaac Sim with the extension
+scripts/run_stream.sh          start Isaac Sim headless, streaming to the web client (web/)
+web/                           browser client for the stream (Vite + @nvidia/ov-web-rtc)
 scripts/get_stage.sh           download + unzip the stage from the GitHub release
 scripts/floor_size.py          Script Editor tool: measure and highlight the store floor
 scripts/kit_python.sh          Isaac Sim's python with USD + numpy (tests, offline tools)
