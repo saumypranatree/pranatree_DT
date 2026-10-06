@@ -21,3 +21,6 @@ Assets/
 
 # start_all.sh / stop_all.sh logs
 logs/
+
+# Claude Code agent worktrees
+.claude/
