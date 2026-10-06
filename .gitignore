@@ -18,3 +18,6 @@ Assets/
 .vscode/
 .idea/
 .DS_Store
+
+# start_all.sh / stop_all.sh logs
+logs/

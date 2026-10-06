@@ -21,6 +21,15 @@ with an account that has access to the repo. The stage contains third-party Unre
 `isaac-sim.sh --ext-folder <repo>/exts --enable hover.extension.python`. To have it every time, add `<repo>/exts` under
 Window > Extensions > ☰ > Settings > Extension Search Paths and turn on AUTOLOAD for `hover.extension.python`.
 
+## Start the whole demo with one command
+```bash
+./scripts/start_all.sh     # Isaac Sim twin (no window) + dashboard, opens http://localhost:5174 when ready (~30 s - 2 min)
+./scripts/stop_all.sh      # stop both again
+```
+Both run detached in the background (closing the terminal does not stop them); logs in `logs/twin.log` and
+`logs/dashboard.log`. Running `start_all.sh` again restarts both cleanly. Only one browser tab can watch the twin.
+`./scripts/start_all.sh --no-open` skips opening the browser.
+
 ## View it in a web browser (local streaming)
 Isaac Sim runs without its own window and streams the viewport over WebRTC; a small web page shows the stream.
 ```bash
@@ -39,6 +48,7 @@ data/dt_data.json              placeholder data, keyed by prim path (hot-reloade
 data/cameras.json              camera views remembered by the Store Insights camera buttons (created on first use)
 stage/                         the USD stage - NOT in git, downloaded by scripts/get_stage.sh
 scripts/run.sh                 start Isaac Sim with the extension
+scripts/start_all.sh           start twin + dashboard with one command (stop_all.sh stops them)
 scripts/run_stream.sh          start Isaac Sim headless, streaming to the web client (web/)
 web/                           browser client for the stream (Vite + @nvidia/ov-web-rtc)
 scripts/get_stage.sh           download + unzip the stage from the GitHub release
