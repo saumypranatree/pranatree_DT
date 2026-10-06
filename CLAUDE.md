@@ -19,6 +19,9 @@
 - `camera_rig.py` - pure pxr: Camera 1 / 2 poses, glide (ease + slerp), lens fit, data/cameras.json (unit tested).
   dt_heatmap.py drives /OmniverseKit_Persp with TransformPrimCommand inside a SESSION-layer EditContext.
 - `paths.py` - repo-relative locations of data file, stage and cameras.json (no omni imports).
+- `twin_bridge.py` - dashboard link over the stream: dtState (~1 s) / dtSelection out, dtCommand in
+  (docs/DASHBOARD_CONTRACT.md). `perf_monitor.py` - [perf] FPS / stall log, stream render profile.
+- `dashboard/` - React + Vite web dashboard (port 5174, `?demo` = no Isaac Sim needed); `web/` = bare viewer (5173).
 - `ui_builder.py` - window: "Show Info Panels" / "Show Heatmap" switches, data file path.
 
 ## Hard rules (learned from crashes in Isaac Sim 5.0)

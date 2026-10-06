@@ -24,8 +24,15 @@ Envelope both ways: `{ "event_type": <string>, "payload": <object> }`.
 Commands: `focus` (glide camera to the object, select it), `select`, `camera` (Camera 1 / Camera 2), `reset_cameras`,
 `layer` (heatmap / customers / aisles on/off), `glow`.
 
-Transport: WebRTC custom messages of the Kit livestream (preferred). If Isaac Sim 5.0 cannot send / receive them,
-fallback = small WebSocket server in the extension (same envelope), the video still comes over WebRTC.
+Transport (verified on Isaac Sim 5.0 / Kit 107.3, @nvidia/ov-web-rtc 6.7): custom messages of the Kit livestream,
+same WebRTC connection as the video - no extra extension, port or server.
+- web -> Kit: `AppStreamer.sendMessage({event_type, payload})` arrives on Kit's message bus as event
+  `omni.kit.livestream.receive_message` with payload `{"message": "<envelope JSON>"}`.
+- Kit -> web: push `omni.kit.livestream.send_message` with `{"message": text}` where text is
+  `{"messageType":"json","messageRecipient":"kit","data":"<envelope JSON>"}` - ov-web-rtc 6.7 silently drops a bare
+  envelope. Max ~64 KB per message. Nothing is sent while no viewer is connected.
+- Kit side: `twin_bridge.py` (setting `bridge_enabled`, "auto" = on with `stream_layout`). Browser side:
+  `dashboard/src/twin/streamClient.ts`.
 
 ## Data sources
 - Static fixture data: `data/dt_data.json`, served by the dashboard dev server at `/data/dt_data.json`.
