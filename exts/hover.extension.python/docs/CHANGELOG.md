@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.10.0] - 2026-10-06
+### Added
+- `perf_monitor.py`: every 5 s logs "[perf]" renderer FPS (viewport_api.fps), app-loop FPS, longest stall and the
+  extension's per-step work time; Store Insights shows a "Render ... FPS" line.
+- Stream render profile "fast" (default for run_stream.sh, setting `stream_render_profile`): DLSS performance, no
+  indirect diffuse / AO, cheaper reflections and sampled lighting. Measured 4.1 -> ~15 FPS with stage lighting;
+  previous values restored on shutdown.
+### Changed
+- Heat texture refreshed every 10 s (was 2 s): each DynamicTextureProvider upload blocks Kit ~150-170 ms
+  regardless of texture size (raw-bytes upload used; it did not change that), visible as a stall in the stream.
+
 ## [1.9.0] - 2026-10-05
 ### Fixed
 - Stream: dark grey rectangle over the shelf block was Kit's viewport grid (on in the Isaac-Sim Streaming

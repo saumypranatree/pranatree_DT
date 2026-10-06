@@ -482,10 +482,17 @@ class DTInfoPanels:
     def _on_update(self, *_):
         if not self._running:
             return
+        t0 = time.perf_counter()
         try:
             self._tick()
         except Exception as exc:  # never let an exception kill the update loop
             carb.log_error(f"[dt_info_panels] {exc}")
+        try:
+            from . import perf_monitor
+
+            perf_monitor.record("info_panels", time.perf_counter() - t0)
+        except ImportError:   # pasted into the Script Editor
+            pass
 
     def _tick(self):
         ctx = omni.usd.get_context()

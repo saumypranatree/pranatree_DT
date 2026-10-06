@@ -40,7 +40,7 @@ from isaacsim.gui.components.element_wrappers import ScrollingWindow
 from isaacsim.gui.components.menu import MenuItemDescription
 from omni.kit.menu.utils import add_menu_items, remove_menu_items
 
-from . import dt_heatmap, dt_info_panels, paths, scene_look
+from . import dt_heatmap, dt_info_panels, paths, perf_monitor, scene_look
 from .global_variables import EXTENSION_DESCRIPTION, EXTENSION_TITLE
 from .ui_builder import UIBuilder
 
@@ -88,7 +88,9 @@ class Extension(omni.ext.IExt):
         self._layout_task = None
         self._stream_lighting = str(_setting(ext_id, "stream_lighting", "stage") or "")
         self._lit_stage = None
+        perf_monitor.start()     # "[perf]" FPS / stall log every 5 s + Store Insights line
         if _setting(ext_id, "stream_layout", False):
+            perf_monitor.apply_profile(str(_setting(ext_id, "stream_render_profile", "default") or "default"))
             dt_heatmap.set_stream_layout(True)
             self._layout_task = asyncio.ensure_future(self._apply_stream_layout())
 
@@ -149,6 +151,7 @@ class Extension(omni.ext.IExt):
             scene_look.clear(stage, self._look_touched)
         dt_heatmap.stop()
         dt_info_panels.stop()
+        perf_monitor.stop()
         gc.collect()
 
     # ---------------------------------------------------------------- stage

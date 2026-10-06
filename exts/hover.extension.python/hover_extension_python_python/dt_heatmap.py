@@ -30,6 +30,7 @@ Nothing is written to your USD file.
 """
 
 import builtins
+import ctypes
 import json
 import math
 import time
@@ -44,7 +45,7 @@ from omni.kit.viewport.utility import get_active_viewport_window
 from omni.ui import scene as sc
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, Vt
 
-from . import camera_rig, store_layout, store_sim
+from . import camera_rig, perf_monitor, store_layout, store_sim
 from .paths import cameras_file, default_data_file
 from .store_sim import heat_color
 
@@ -58,7 +59,8 @@ CUSTOMER_GLOW = 0.0           # customers: no glow and a matte surface, so they 
 SIM_SPEED = 1.0               # simulated seconds per real second (1 = real time, customers walk at real pace)
 PREWARM_S = 3600              # simulate this many seconds at start so the heatmap is filled immediately
 PREWARM_CHUNK_S = 30          # ... spread over frames (this many simulated seconds per frame) - no UI freeze
-HEAT_REDRAW_S = 2.0           # how often the heat image is recomputed and uploaded (one small texture)
+HEAT_REDRAW_S = 10.0          # heat texture refresh. Each upload blocks Kit ~150 ms (waits for the renderer,
+                              # independent of texture size), so keep it rare; heat changes slowly anyway
 HEAT_FLIP_V = False           # True if the heat image shows up mirrored north <-> south on the floor
 HEAT_TEXTURE = "dt_heatmap"   # in-scene mode: material texture "dynamic://dt_heatmap" (lives in memory)
 LABEL_REDRAW_S = 5.0          # how often the most-visited-aisle labels are checked
@@ -215,6 +217,7 @@ class DTHeatmap:
     def _on_update(self, *_):
         if not self._running:
             return
+        t0 = time.perf_counter()
         try:
             self._tick()
         except Exception as exc:
@@ -222,6 +225,7 @@ class DTHeatmap:
             if now - self._last_err > 5.0:  # do not flood the console
                 self._last_err = now
                 carb.log_error(f"[dt_heatmap] {exc}")
+        perf_monitor.record("heatmap", time.perf_counter() - t0)
 
     def _tick(self):
         ctx = omni.usd.get_context()
@@ -234,7 +238,8 @@ class DTHeatmap:
             self._rig.current = None
             self._rig.defaults = {}
             self._update_camera_ui()
-        self._tick_cameras(stage)
+        with perf_monitor.timed("hm.cameras"):
+            self._tick_cameras(stage)
         if key != self._stage_key:
             self._stage_key = key  # set first: a failing stage is not retried every frame
             self.lay = self.sim = None
@@ -262,14 +267,16 @@ class DTHeatmap:
                 self._last_real = None
             if now - self._last_window > 0.25:
                 self._last_window = now
-                self._update_window()
+                with perf_monitor.timed("hm.window"):
+                    self._update_window()
             return
 
         if self._last_real is None:
             self._last_real = now
         dt = min(now - self._last_real, 0.25) * SIM_SPEED
         self._last_real = now
-        self.sim.step(dt)
+        with perf_monitor.timed("hm.step"):
+            self.sim.step(dt)
 
         if not self._ensure_view():
             return
@@ -277,18 +284,22 @@ class DTHeatmap:
             self._build_markers()
         if now - self._last_heat > HEAT_REDRAW_S:
             self._last_heat = now
-            self._redraw_heat(stage)
+            with perf_monitor.timed("hm.heat"):
+                self._redraw_heat(stage)
         if now - self._last_label_check > LABEL_REDRAW_S:
             self._last_label_check = now
-            self._redraw_labels()
+            with perf_monitor.timed("hm.labels"):
+                self._redraw_labels()
         if self._show["customers"]:
             if self._mode == "usd":
-                self._move_dots(stage)
+                with perf_monitor.timed("hm.dots"):
+                    self._move_dots(stage)
             else:
                 self._move_points()
         if now - self._last_window > 1.0:
             self._last_window = now
-            self._update_window()
+            with perf_monitor.timed("hm.window"):
+                self._update_window()
             if _stream_layout:
                 self._place_stream_window()
 
@@ -422,18 +433,34 @@ class DTHeatmap:
         """Recompute the smooth heat image and upload it to the overlay image or the in-scene texture."""
         if not self._show["heat"]:
             return
-        rgba = store_sim.heat_image(self.lay.grid, self.sim.heat)
+        with perf_monitor.timed("hm.heat.image"):
+            rgba = store_sim.heat_image(self.lay.grid, self.sim.heat)
         if HEAT_FLIP_V:
             rgba = rgba[::-1]
         rgba = np.ascontiguousarray(rgba)
         size = [rgba.shape[1], rgba.shape[0]]
         if self._mode == "usd":
             self._ensure_usd(stage)
-            self._usd_texture.set_data_array(rgba, size)
+            with perf_monitor.timed("hm.heat.upload"):
+                self._upload(self._usd_texture, rgba, size)
         else:
             self._ensure_heat_image(size)
-            self._heat_provider.set_data_array(rgba, size)
+            self._upload(self._heat_provider, rgba, size)
         self._heat_dirty = False
+
+    def _upload(self, provider, rgba, size):
+        """Hand the RGBA pixels to the texture. set_raw_bytes_data reads the numpy buffer directly (~1 ms);
+        set_data_array converted it element by element (~150 ms for 320x268, a visible freeze every 2 s).
+        The array is kept alive until the next upload in case the copy happens later."""
+        self._upload_keepalive = rgba
+        try:
+            capsule = _capsule(rgba)
+            provider.set_raw_bytes_data(capsule, size, ui.TextureFormat.RGBA8_UNORM)
+        except Exception as exc:
+            if not getattr(self, "_raw_upload_warned", False):
+                self._raw_upload_warned = True
+                _log(f"fast texture upload unavailable ({exc}) - using set_data_array")
+            provider.set_data_array(rgba, size)
 
     def _ensure_heat_image(self, size):
         """One sc.Image lying on the floor, covering the grid, created once. (sc.PolygonMesh crashed
@@ -806,6 +833,7 @@ class DTHeatmap:
                         ui.Label("All numbers are PLACEHOLDER (simulated customers)",
                                  style={"color": 0xFF8AA0B0, "font_size": 12})
                         L["status"] = ui.Label("", style={"color": 0xFF20B0FF, "font_size": 12})
+                        L["perf"] = ui.Label("Render: measuring ...", style={"color": 0xFF8AA0B0, "font_size": 12})
                         ui.Label("Cameras", style={"font_size": 15})
                         with ui.HStack(height=26, spacing=6):
                             for name in camera_rig.CAMERA_NAMES:
@@ -934,6 +962,7 @@ class DTHeatmap:
             L["status"].text = f"Preparing placeholder data ... {100.0 * (1 - self._prewarm_left / PREWARM_S):.0f}%"
         else:
             L["status"].text = ""
+        L["perf"].text = perf_monitor.summary()
         kinds = s.kinds()
         L["customers"].text = f"{len(s.customers)}  ({kinds.get('cart', 0)} carts, {kinds.get('basket', 0)} baskets)"
         L["trip"].text = f"{s.avg_trip_s() / 60.0:.1f} min"
@@ -964,6 +993,14 @@ class DTHeatmap:
 
 
 # ------------------------------------------------------------------ omni.ui.scene drawing helpers
+def _capsule(arr):
+    """PyCapsule around a contiguous numpy buffer (what ImageProvider.set_raw_bytes_data expects)."""
+    new = ctypes.pythonapi.PyCapsule_New
+    new.restype = ctypes.py_object
+    new.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_void_p]
+    return new(arr.ctypes.data, None, None)
+
+
 def _abgr(c):
     r, g, b, a = [int(max(0.0, min(1.0, v)) * 255) for v in c]
     return (a << 24) | (b << 16) | (g << 8) | r
