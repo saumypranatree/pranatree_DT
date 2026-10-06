@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.12.0] - 2026-10-06
+### Changed
+- Clean stream: with `stream_layout` the "Store Insights (placeholder)" window is now hidden (new setting
+  `stream_show_insights`, default false; true = old floating panel). The window still exists, so twin_bridge
+  dashboard commands (camera, reset_cameras, layer heatmap / customers / aisles, glow) keep working - verified
+  `layer aisles off` over the stream with the window hidden. Its labels are not refreshed while hidden. Camera
+  focus framing uses the full viewport width when the panel is hidden. Windowed runs (run.sh) are unchanged; the
+  hover info panels stay.
+### Added
+- Sun (`scene_look.add_sun`, session layer `/DT_SceneLook/Sun`, removed with the rest of /DT_SceneLook): a
+  UsdLux DistantLight at a fixed afternoon direction (west-south-west, 40 deg up, intensity 3500, angle 0.53,
+  slightly warm). It lights the facades / car park and falls through the skylight over the shelf block (glass hidden
+  by hide_ceiling_glass), giving diagonal shelf shadows on the aisle floor; 7000+ washed the heatmap out.
+  Settings `sun_enabled`, `sun_intensity`, `sun_elevation_deg`, `sun_azimuth_deg` (clockwise from +Y, 180 = -Y /
+  entrance side), `sun_angle_deg`. Logs the sun and `/rtx/shadows/enabled` when the store opens.
+  Measured with the "fast" profile, Camera 1, viewer connected: ~15.3 FPS with the sun vs ~15.5 without
+  (longest stall ~70-90 ms in both).
+- Tests: sun direction / orientation maths, sun settings parsing, sun authored only in the session layer.
+
 ## [1.10.0] - 2026-10-06
 ### Added
 - `perf_monitor.py`: every 5 s logs "[perf]" renderer FPS (viewport_api.fps), app-loop FPS, longest stall and the

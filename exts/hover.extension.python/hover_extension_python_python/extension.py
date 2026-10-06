@@ -61,6 +61,13 @@ def _setting(ext_id: str, key: str, default=None):
     return default
 
 
+def _flag(value) -> bool:
+    """Setting value -> bool (a command line override may arrive as the text "false")."""
+    if isinstance(value, str):
+        return value.strip().lower() in ("1", "true", "yes", "on")
+    return bool(value)
+
+
 def _ext_name(ext_id: str) -> str:
     """'hover.extension.python-1.1.0' -> 'hover.extension.python'."""
     name, sep, version = ext_id.rpartition("-")
@@ -84,20 +91,23 @@ class Extension(omni.ext.IExt):
             stage_path = paths.resolve(stage_path) if stage_path else paths.default_stage()
             self._stage_task = asyncio.ensure_future(self._open_stage_when_ready(stage_path))
 
-        # Streaming (scripts/run_stream.sh): viewport fills the picture, Store Insights floats over it
+        # Streaming (scripts/run_stream.sh): viewport fills the picture; Store Insights hidden (the web dashboard
+        # shows the store data) unless stream_show_insights, then it floats over the viewport
         self._layout_task = None
         self._stream_lighting = str(_setting(ext_id, "stream_lighting", "stage") or "")
+        self._stream_insights = _flag(_setting(ext_id, "stream_show_insights", False))
         self._lit_stage = None
         perf_monitor.start()     # "[perf]" FPS / stall log every 5 s + Store Insights line
         if _setting(ext_id, "stream_layout", False):
             perf_monitor.apply_profile(str(_setting(ext_id, "stream_render_profile", "default") or "default"))
-            dt_heatmap.set_stream_layout(True)
+            dt_heatmap.set_stream_layout(True, show_window=self._stream_insights)
             self._layout_task = asyncio.ensure_future(self._apply_stream_layout())
 
         # Look of the store (session layer only): hide the skylight glass, optional sky brightness
         self._hide_glass = bool(_setting(ext_id, "hide_ceiling_glass", True))
         self._sky = float(_setting(ext_id, "sky_light_intensity", -1.0))
         self._hide_prims = [x.strip() for x in str(_setting(ext_id, "hide_prims", "") or "").split(",") if x.strip()]
+        self._sun = scene_look.sun_settings(lambda key, default: _setting(ext_id, key, default))
         self._look_touched = []
         self._look_stage = None
         self._stage_sub = omni.usd.get_context().get_stage_event_stream().create_subscription_to_pop(
@@ -116,8 +126,8 @@ class Extension(omni.ext.IExt):
         bridge = _setting(ext_id, "bridge_enabled", "auto")
         if bridge == "auto":
             bridge = bool(_setting(ext_id, "stream_layout", False))
-        elif isinstance(bridge, str):
-            bridge = bridge.strip().lower() in ("1", "true", "yes", "on")
+        else:
+            bridge = _flag(bridge)
         if bridge:
             twin_bridge.start(self._data_file)
 
@@ -187,8 +197,8 @@ class Extension(omni.ext.IExt):
 
     # ---------------------------------------------------------------- stream layout
     async def _apply_stream_layout(self):
-        """Streaming: only the viewport + Store Insights are shown. Every other panel is hidden, so the docked
-        viewport grows to fill the main window (docked windows always stay behind floating ones, so Store
+        """Streaming: only the viewport (+ Store Insights if stream_show_insights) is shown. Every other panel is
+        hidden, so the docked viewport grows to fill the main window (docked windows always stay behind floating ones, so Store
         Insights stays on top). Main menu bar, status bar, viewport toolbar / tab and the FPS / GPU text are
         hidden too. (Kit's own /app/window/hideUi mode also hides floating windows, so it is not used.)
         Repeated for ~20 s because some panels appear late during startup."""
@@ -201,7 +211,7 @@ class Extension(omni.ext.IExt):
             self._stream_layout_pass(log=k in (0, 9))
 
     def _stream_layout_pass(self, log=False):
-        keep = {"Viewport", "DockSpace", dt_heatmap.WINDOW_TITLE}
+        keep = {"Viewport", "DockSpace"} | ({dt_heatmap.WINDOW_TITLE} if self._stream_insights else set())
         hidden = []
         for w in ui.Workspace.get_windows():
             if w.title not in keep and w.visible:
@@ -233,7 +243,7 @@ class Extension(omni.ext.IExt):
                 settings.set(f"{vp_key}/guide/axis/visible", False)
         except Exception as exc:
             carb.log_warn(f"[{EXTENSION_TITLE}] stream layout: viewport toolbar / HUD: {exc}")
-        dt_heatmap.set_stream_layout(True)   # Store Insights floating top-right
+        dt_heatmap.set_stream_layout(True, show_window=self._stream_insights)   # floating top-right, or hidden
         self._apply_stream_lighting()
         if log or hidden:
             shown = [w.title for w in ui.Workspace.get_windows() if w.visible]
@@ -266,7 +276,8 @@ class Extension(omni.ext.IExt):
             self._apply_scene_look()
 
     def _apply_scene_look(self):
-        """Once per opened store stage: skylight glass invisible, optional sky intensity (session layer only)."""
+        """Once per opened store stage: skylight glass invisible, optional sky intensity, afternoon sun
+        (session layer only)."""
         stage = omni.usd.get_context().get_stage()
         if stage is None or stage.GetRootLayer().anonymous:
             return
@@ -289,6 +300,11 @@ class Extension(omni.ext.IExt):
                 if before is not None:
                     self._look_touched.append(SKY_LIGHT_PRIM)
                     carb.log_warn(f"[{EXTENSION_TITLE}] sky light {SKY_LIGHT_PRIM}: {before} -> {self._sky}")
+            if self._sun["enabled"]:
+                sun = scene_look.add_sun(stage, **{k: v for k, v in self._sun.items() if k != "enabled"})
+                shadows = carb.settings.get_settings().get("/rtx/shadows/enabled")
+                carb.log_warn(f"[{EXTENSION_TITLE}] sun {sun} (session layer): {self._sun} - "
+                              f"/rtx/shadows/enabled = {shadows}")
         except Exception as exc:
             carb.log_error(f"[{EXTENSION_TITLE}] could not apply the store look: {exc}")
 
