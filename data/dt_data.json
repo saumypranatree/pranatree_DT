@@ -9,7 +9,8 @@
     "bakery: temperature_c, power_w, items.   produce: freshness_percent, stock_percent, items.",
     "light_defaults: power_w used for USD light prims found automatically in the stage.",
     "Numbers drift slowly around these values while the extension runs; status, door_status and items do not change.",
-    "heatmap (stage units = cm): customer_area = floor rectangles customers may use [min_x, min_y, max_x, max_y]; entrance = [x, y] where customers enter and leave; optional zone_weights, bounds, floor, exclude_obstacles."
+    "heatmap (stage units = cm): customer_area = floor rectangles customers may use [min_x, min_y, max_x, max_y]; entrance = [x, y] where customers enter and leave; optional zone_weights, bounds, floor, exclude_obstacles.",
+    "wall_fridge doors (SM_WallRefrigerator_Door*) carry \"cabinet\": the prim path of the wall-fridge cabinet they belong to (8 cabinets x 5 doors)."
   ],
   "light_defaults": {
     "power_w": 60
@@ -181,217 +182,253 @@
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 4.2,
-      "power_w": 195
+      "power_w": 195,
+      "cabinet": "/Root/SM_WallRefrigerator"
     },
     "/Root/SM_WallRefrigerator_Door15": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 4.4,
-      "power_w": 260
+      "power_w": 260,
+      "cabinet": "/Root/SM_WallRefrigerator3"
     },
     "/Root/SM_WallRefrigerator_Door9": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 3.8,
-      "power_w": 187
+      "power_w": 187,
+      "cabinet": "/Root/SM_WallRefrigerator2"
     },
     "/Root/SM_WallRefrigerator_Door36": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 3.7,
-      "power_w": 230
+      "power_w": 230,
+      "cabinet": "/Root/SM_WallRefrigerator8"
     },
     "/Root/SM_WallRefrigerator_Door23": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 2.6,
-      "power_w": 208
+      "power_w": 208,
+      "cabinet": "/Root/SM_WallRefrigerator5"
     },
     "/Root/SM_WallRefrigerator_Door11": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 2.6,
-      "power_w": 197
+      "power_w": 197,
+      "cabinet": "/Root/SM_WallRefrigerator3"
     },
     "/Root/SM_WallRefrigerator_Door16": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 3.1,
-      "power_w": 198
+      "power_w": 198,
+      "cabinet": "/Root/SM_WallRefrigerator4"
     },
     "/Root/SM_WallRefrigerator_Door14": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 3.6,
-      "power_w": 253
+      "power_w": 253,
+      "cabinet": "/Root/SM_WallRefrigerator3"
     },
     "/Root/SM_WallRefrigerator_Door": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 3.1,
-      "power_w": 203
+      "power_w": 203,
+      "cabinet": "/Root/SM_WallRefrigerator"
     },
     "/Root/SM_WallRefrigerator_Door19": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 2.7,
-      "power_w": 253
+      "power_w": 253,
+      "cabinet": "/Root/SM_WallRefrigerator4"
     },
     "/Root/SM_WallRefrigerator_Door31": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 3.8,
-      "power_w": 227
+      "power_w": 227,
+      "cabinet": "/Root/SM_WallRefrigerator7"
     },
     "/Root/SM_WallRefrigerator_Door30": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 2.7,
-      "power_w": 188
+      "power_w": 188,
+      "cabinet": "/Root/SM_WallRefrigerator6"
     },
     "/Root/SM_WallRefrigerator_Door39": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 3.6,
-      "power_w": 259
+      "power_w": 259,
+      "cabinet": "/Root/SM_WallRefrigerator8"
     },
     "/Root/SM_WallRefrigerator_Door26": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 2.9,
-      "power_w": 248
+      "power_w": 248,
+      "cabinet": "/Root/SM_WallRefrigerator6"
     },
     "/Root/SM_WallRefrigerator_Door17": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 3.4,
-      "power_w": 220
+      "power_w": 220,
+      "cabinet": "/Root/SM_WallRefrigerator4"
     },
     "/Root/SM_WallRefrigerator_Door28": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 3.4,
-      "power_w": 238
+      "power_w": 238,
+      "cabinet": "/Root/SM_WallRefrigerator6"
     },
     "/Root/SM_WallRefrigerator_Door34": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 3.2,
-      "power_w": 211
+      "power_w": 211,
+      "cabinet": "/Root/SM_WallRefrigerator7"
     },
     "/Root/SM_WallRefrigerator_Door35": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 4.1,
-      "power_w": 211
+      "power_w": 211,
+      "cabinet": "/Root/SM_WallRefrigerator7"
     },
     "/Root/SM_WallRefrigerator_Door20": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 2.7,
-      "power_w": 218
+      "power_w": 218,
+      "cabinet": "/Root/SM_WallRefrigerator4"
     },
     "/Root/SM_WallRefrigerator_Door7": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 3.6,
-      "power_w": 223
+      "power_w": 223,
+      "cabinet": "/Root/SM_WallRefrigerator2"
     },
     "/Root/SM_WallRefrigerator_Door27": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 4.0,
-      "power_w": 216
+      "power_w": 216,
+      "cabinet": "/Root/SM_WallRefrigerator6"
     },
     "/Root/SM_WallRefrigerator_Door32": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 3.7,
-      "power_w": 189
+      "power_w": 189,
+      "cabinet": "/Root/SM_WallRefrigerator7"
     },
     "/Root/SM_WallRefrigerator_Door33": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 2.7,
-      "power_w": 233
+      "power_w": 233,
+      "cabinet": "/Root/SM_WallRefrigerator7"
     },
     "/Root/SM_WallRefrigerator_Door3": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 2.8,
-      "power_w": 223
+      "power_w": 223,
+      "cabinet": "/Root/SM_WallRefrigerator"
     },
     "/Root/SM_WallRefrigerator_Door4": {
       "type": "wall_fridge",
       "door_status": "OPEN",
       "temperature_c": 2.8,
-      "power_w": 242
+      "power_w": 242,
+      "cabinet": "/Root/SM_WallRefrigerator"
     },
     "/Root/SM_WallRefrigerator_Door5": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 3.3,
-      "power_w": 189
+      "power_w": 189,
+      "cabinet": "/Root/SM_WallRefrigerator"
     },
     "/Root/SM_WallRefrigerator_Door8": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 4.0,
-      "power_w": 253
+      "power_w": 253,
+      "cabinet": "/Root/SM_WallRefrigerator2"
     },
     "/Root/SM_WallRefrigerator_Door13": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 4.1,
-      "power_w": 220
+      "power_w": 220,
+      "cabinet": "/Root/SM_WallRefrigerator3"
     },
     "/Root/SM_WallRefrigerator_Door18": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 3.2,
-      "power_w": 224
+      "power_w": 224,
+      "cabinet": "/Root/SM_WallRefrigerator4"
     },
     "/Root/SM_WallRefrigerator_Door12": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 3.7,
-      "power_w": 254
+      "power_w": 254,
+      "cabinet": "/Root/SM_WallRefrigerator3"
     },
     "/Root/SM_WallRefrigerator_Door10": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 4.1,
-      "power_w": 188
+      "power_w": 188,
+      "cabinet": "/Root/SM_WallRefrigerator2"
     },
     "/Root/SM_WallRefrigerator_Door6": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 4.2,
-      "power_w": 214
+      "power_w": 214,
+      "cabinet": "/Root/SM_WallRefrigerator2"
     },
     "/Root/SM_WallRefrigerator_Door40": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 3.4,
-      "power_w": 188
+      "power_w": 188,
+      "cabinet": "/Root/SM_WallRefrigerator8"
     },
     "/Root/SM_WallRefrigerator_Door37": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 2.6,
-      "power_w": 219
+      "power_w": 219,
+      "cabinet": "/Root/SM_WallRefrigerator8"
     },
     "/Root/SM_WallRefrigerator_Door38": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 3.8,
-      "power_w": 237
+      "power_w": 237,
+      "cabinet": "/Root/SM_WallRefrigerator8"
     },
     "/Root/SM_WallRefrigerator_Door29": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 3.1,
-      "power_w": 229
+      "power_w": 229,
+      "cabinet": "/Root/SM_WallRefrigerator6"
     },
     "/Root/SM_MeatRefrigerator_01": {
       "type": "meat_fridge",
@@ -449,25 +486,29 @@
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 3.4,
-      "power_w": 254
+      "power_w": 254,
+      "cabinet": "/Root/SM_WallRefrigerator5"
     },
     "/Root/SM_WallRefrigerator_Door22": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 3.1,
-      "power_w": 232
+      "power_w": 232,
+      "cabinet": "/Root/SM_WallRefrigerator5"
     },
     "/Root/SM_WallRefrigerator_Door24": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 4.0,
-      "power_w": 213
+      "power_w": 213,
+      "cabinet": "/Root/SM_WallRefrigerator5"
     },
     "/Root/SM_WallRefrigerator_Door25": {
       "type": "wall_fridge",
       "door_status": "CLOSED",
       "temperature_c": 3.6,
-      "power_w": 243
+      "power_w": 243,
+      "cabinet": "/Root/SM_WallRefrigerator5"
     },
     "/Root/SM_CheckoutCounter_01": {
       "type": "checkout",
