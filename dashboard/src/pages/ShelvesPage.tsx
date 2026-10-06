@@ -11,7 +11,7 @@ interface Props {
   onFocus: (path: string) => void;
 }
 
-type Col = 'name' | 'aisle' | 'stock' | 'products' | 'maxPickup' | 'items' | 'status';
+type Col = 'name' | 'aisle' | 'stock' | 'products' | 'maxPickup' | 'status';
 type Dir = 1 | -1;
 
 const COLS: { key: Col; label: string; num?: boolean; sortable: boolean }[] = [
@@ -20,11 +20,10 @@ const COLS: { key: Col; label: string; num?: boolean; sortable: boolean }[] = [
   { key: 'stock', label: 'Stock', sortable: true },
   { key: 'products', label: 'Products', num: true, sortable: true },
   { key: 'maxPickup', label: 'Max pickup', num: true, sortable: true },
-  { key: 'items', label: 'Items', sortable: false },
   { key: 'status', label: 'Status', sortable: true },
 ];
 
-const MAX_CHIPS = 2;
+const MAX_ITEMS = 3; // items shown under the shelf name (all of them in the tooltip)
 
 function compare(a: ShelfRow, b: ShelfRow, col: Col): number {
   switch (col) {
@@ -115,7 +114,13 @@ export function ShelvesPage({ state, data, selectedPath, onFocus }: Props) {
                 tabIndex={0}
                 title={`${r.name} - show in twin`}
               >
-                <td className="col-name"><span className="cell-strong">{r.name}</span></td>
+                <td className="col-name">
+                  <span className="cell-strong">{r.name}</span>
+                  <span className="items-line" title={r.items.join(', ')}>
+                    {r.items.slice(0, MAX_ITEMS).join(' · ') || '-'}
+                    {r.items.length > MAX_ITEMS && <span className="items-more"> +{r.items.length - MAX_ITEMS}</span>}
+                  </span>
+                </td>
                 <td className="col-aisle">{r.aisle}</td>
                 <td className="col-stock">
                   <span className="stock-cell">
@@ -125,12 +130,6 @@ export function ShelvesPage({ state, data, selectedPath, onFocus }: Props) {
                 </td>
                 <td className="col-products num">{fmt.int(r.products)}</td>
                 <td className="col-maxPickup num">{fmt.int(r.maxPickup)}</td>
-                <td className="col-items">
-                  <span className="chips chips-inline" title={r.items.join(', ')}>
-                    {r.items.slice(0, MAX_CHIPS).map((it) => <span key={it} className="chip">{it}</span>)}
-                    {r.items.length > MAX_CHIPS && <span className="chip chip-more">+{r.items.length - MAX_CHIPS}</span>}
-                  </span>
-                </td>
                 <td className="col-status">
                   <span className={`status-tag tag-${r.health}`}>{r.health === 'ok' ? 'OK' : 'Low'}</span>
                 </td>

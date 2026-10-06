@@ -33,16 +33,14 @@ export default function App() {
   const selectedPath = selection?.path ?? null;
   const ready = state != null;
 
-  // Zones page: aisle badges on while it is open (sent once on entering, so a manual toggle there is respected),
-  // off again on leaving.
-  const aislesOn = useRef(false);
+  // Aisle badges (#1/#2/#3) only on the Zones page. Sent whenever "on the Zones page" changes - including once
+  // when the twin connects (the twin may start with them on) - so a manual toggle on a page is kept until leaving.
+  const aislesSent = useRef<boolean | null>(null);
   useEffect(() => {
-    if (route === 'zones' && ready && !aislesOn.current) {
-      send({ cmd: 'layer', layer: 'aisles', on: true });
-      aislesOn.current = true;
-    } else if (route !== 'zones' && aislesOn.current) {
-      send({ cmd: 'layer', layer: 'aisles', on: false });
-      aislesOn.current = false;
+    const want = route === 'zones';
+    if (ready && aislesSent.current !== want) {
+      send({ cmd: 'layer', layer: 'aisles', on: want });
+      aislesSent.current = want;
     }
   }, [route, ready, send]);
 
