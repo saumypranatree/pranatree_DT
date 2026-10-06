@@ -1,5 +1,5 @@
 [package]
-version = "1.11.0"
+version = "1.12.0"
 category = "Simulation"
 title = "hover.extension.python"
 description = "Digital twin info panels: hover or select shelves, refrigerators, vending machine and lights to see their data"
@@ -39,6 +39,10 @@ exts."hover.extension.python".heatmap_autostart = true
 # Streaming (scripts/run_stream.sh sets it): other panels, menu / status bar, viewport toolbar and HUD hidden,
 # Store Insights floats top-right over it. Normal runs keep the full editor layout.
 exts."hover.extension.python".stream_layout = false
+# Streaming: show the "Store Insights (placeholder)" window over the stream. Default false = clean stream (the web
+# dashboard shows the store data); the window still exists hidden, so dashboard commands (camera, layer aisles /
+# heatmap / customers, glow) keep working. Windowed runs (run.sh) always show it.
+exts."hover.extension.python".stream_show_insights = false
 # Dashboard bridge (twin_bridge.py, docs/DASHBOARD_CONTRACT.md): sends the live store state (dtState ~1/s) and the
 # selection (dtSelection) to the web dashboard and accepts its commands (dtCommand), over the WebRTC stream's
 # custom messages. "auto" = on when stream_layout is on; true / false to force.
@@ -56,3 +60,16 @@ exts."hover.extension.python".stream_render_profile = "fast"
 exts."hover.extension.python".hide_ceiling_glass = true
 exts."hover.extension.python".sky_light_intensity = 1000.0
 exts."hover.extension.python".hide_prims = ""
+# Sun (session layer /DT_SceneLook/Sun, a UsdLux DistantLight; the export has none): afternoon daylight from the
+# west-south-west. It lights the facades / car park (building shadow on the ground) and falls through the skylight
+# over the shelf block (its glass is hidden, see hide_ceiling_glass): diagonal shelf shadows on the aisle floor.
+# The shop windows in the walls are exterior only (no openings into the store). 3500 / 40 deg keeps the heatmap
+# readable (7000+ washes the sunlit floor out). Cost measured ~0.3 FPS with the "fast" stream profile.
+# Elevation = degrees above the horizon; azimuth = compass direction of the sun, clockwise from +Y (stage
+# "north"): 180 = -Y (south, entrance side), 270 = -X (west). angle = apparent sun size in degrees (larger =
+# softer shadow edges).
+exts."hover.extension.python".sun_enabled = true
+exts."hover.extension.python".sun_intensity = 3500.0
+exts."hover.extension.python".sun_elevation_deg = 40.0
+exts."hover.extension.python".sun_azimuth_deg = 240.0
+exts."hover.extension.python".sun_angle_deg = 0.53

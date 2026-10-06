@@ -6,12 +6,27 @@ Everything is authored in the SESSION layer and removed again by clear(): the us
       darkens the heatmap / customers under it. Those sections get a fully transparent material.
     * set_sky: optional intensity override for the store's sky dome light (/Root/SkyLight is 0 in the export).
     * hide: make any prim invisible (setting hide_prims).
+    * add_sun: a distant light (sun) at a fixed afternoon direction, so the store gets daylight with shadows
+      (the export has no sun, only the sky dome lights).
 """
+
+import math
 
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdLux, UsdShade
 
 ROOT = "/DT_SceneLook"                  # session-layer prims of this module
 INVISIBLE_MATERIAL = ROOT + "/Looks/Invisible"
+SUN = ROOT + "/Sun"
+
+# Sun settings (extension.toml sun_*) -> add_sun() keyword, default
+SUN_DEFAULTS = {
+    "intensity": 3500.0,        # sun_intensity (UsdLux intensity; the sky domes are 1000)
+    "elevation_deg": 40.0,      # sun_elevation_deg: height above the horizon (90 = straight down)
+    "azimuth_deg": 240.0,       # sun_azimuth_deg: compass direction OF the sun, clockwise from +Y ("north"):
+                                #   90 = +X (east), 180 = -Y (south, the entrance side), 270 = -X (west)
+    "angle_deg": 0.53,          # sun_angle_deg: angular size -> shadow softness (the real sun is 0.53)
+}
+SUN_COLOR = (1.0, 0.94, 0.86)   # slightly warm afternoon light
 
 
 def _session(stage):
@@ -97,6 +112,64 @@ def hide(stage, path):
     with _session(stage):
         UsdGeom.Imageable(prim).MakeInvisible()
     return True
+
+
+def _number(value, default, lo, hi):
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return default
+    return default if not math.isfinite(v) else max(lo, min(hi, v))
+
+
+def sun_settings(get):
+    """Read the sun_* settings with get(key, default) -> {"enabled", "intensity", "elevation_deg", "azimuth_deg",
+    "angle_deg"}; bad values fall back to the defaults, out-of-range values are clamped."""
+    enabled = get("sun_enabled", True)
+    if isinstance(enabled, str):
+        enabled = enabled.strip().lower() in ("1", "true", "yes", "on")
+    d = SUN_DEFAULTS
+    return {
+        "enabled": bool(enabled),
+        "intensity": _number(get("sun_intensity", d["intensity"]), d["intensity"], 0.0, 1e6),
+        "elevation_deg": _number(get("sun_elevation_deg", d["elevation_deg"]), d["elevation_deg"], 1.0, 90.0),
+        "azimuth_deg": _number(get("sun_azimuth_deg", d["azimuth_deg"]), d["azimuth_deg"], -360.0, 720.0) % 360.0,
+        "angle_deg": _number(get("sun_angle_deg", d["angle_deg"]), d["angle_deg"], 0.0, 30.0),
+    }
+
+
+def sun_vector(elevation_deg, azimuth_deg, up_axis="Z"):
+    """Unit vector from the scene TOWARDS the sun. Azimuth clockwise from north = +Y (Z-up) / -Z (Y-up),
+    east = +X."""
+    el, az = math.radians(elevation_deg), math.radians(azimuth_deg)
+    east, north, up = math.sin(az) * math.cos(el), math.cos(az) * math.cos(el), math.sin(el)
+    if str(up_axis).upper() == "Y":
+        return Gf.Vec3d(east, up, -north)
+    return Gf.Vec3d(east, north, up)
+
+
+def sun_orientation(elevation_deg, azimuth_deg, up_axis="Z"):
+    """Quaternion for a UsdLux.DistantLight (which shines along its local -Z) so that its light comes from
+    the sun direction."""
+    to_sun = sun_vector(elevation_deg, azimuth_deg, up_axis)
+    rot = Gf.Rotation(Gf.Vec3d(0, 0, 1), to_sun)      # local +Z -> towards the sun, so -Z = light direction
+    return Gf.Quatf(rot.GetQuat())
+
+
+def add_sun(stage, intensity=SUN_DEFAULTS["intensity"], elevation_deg=SUN_DEFAULTS["elevation_deg"],
+            azimuth_deg=SUN_DEFAULTS["azimuth_deg"], angle_deg=SUN_DEFAULTS["angle_deg"], color=SUN_COLOR):
+    """Distant light SUN in the session layer (removed by clear()). Returns its path."""
+    up = "Y" if UsdGeom.GetStageUpAxis(stage) == UsdGeom.Tokens.y else "Z"
+    with _session(stage):
+        light = UsdLux.DistantLight.Define(stage, SUN)
+        light.CreateIntensityAttr().Set(float(intensity))
+        light.CreateAngleAttr().Set(float(angle_deg))
+        light.CreateColorAttr().Set(Gf.Vec3f(*color))
+        xf = UsdGeom.Xformable(light.GetPrim())
+        xf.ClearXformOpOrder()
+        op = xf.AddOrientOp(UsdGeom.XformOp.PrecisionFloat)
+        op.Set(sun_orientation(elevation_deg, azimuth_deg, up))
+    return SUN
 
 
 def clear(stage, touched_paths):

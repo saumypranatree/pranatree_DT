@@ -83,6 +83,8 @@ STREAM_PANEL_WIDTH = 420        # stream layout: Store Insights floats top-right
 STREAM_PANEL_MARGIN = 12
 STREAM_PANEL_BG = 0xC0181818    # semi-transparent dark background (0xAABBGGRR)
 _stream_layout = False          # set by extension.py when started with run_stream.sh
+_stream_show_insights = True    # stream layout: show the Store Insights window (setting stream_show_insights).
+                                # False = window hidden but fully working (switches / camera / layer methods)
 _PERSP = "/OmniverseKit_Persp"   # Kit's own perspective camera (session layer) - the one the glide moves
 CAMERA1_PRIM = "/Root/Camera"   # Camera 1 default view (read only, never moved)
 BUILDING_PRIM = "/Root/SM_SMBuilding"   # Camera 2 lens is fitted to this prim's bounding box
@@ -308,22 +310,26 @@ class DTHeatmap:
     # ---------------------------------------------------------------- stream layout
     def apply_stream_layout(self):
         """Streaming: Store Insights floats over the viewport (no docking, see-through background). The
-        title bar stays, so its arrow folds the window to one line."""
+        title bar stays, so its arrow folds the window to one line. With stream_show_insights off the window
+        is hidden instead (clean stream for the web dashboard); its models and methods keep working."""
         w = self._window
         if w is None:
             return
         if w.docked:
             w.undock()
         w.flags = w.flags | ui.WINDOW_FLAGS_NO_DOCKING | ui.WINDOW_FLAGS_NO_BACKGROUND
-        w.visible = True
         self._placed_for = None
+        if not _stream_show_insights:
+            w.visible = False
+            return
+        w.visible = True
         self._place_stream_window()
 
     def _place_stream_window(self):
         """Top-right corner of the main window; re-placed only when the stream size changes (so a user
         who drags the window is not fought every second)."""
         w = self._window
-        if w is None:
+        if w is None or not _stream_show_insights:
             return
         size = (int(ui.Workspace.get_main_window_width()), int(ui.Workspace.get_main_window_height()))
         if size == self._placed_for or size[0] <= 0 or size[1] <= 0:
@@ -993,8 +999,8 @@ class DTHeatmap:
         self._stage_key = None  # re-read the data file, rebuild the grid + a new placeholder simulation
 
     def _update_window(self):
-        if self._window is None or self.sim is None:
-            return
+        if self._window is None or self.sim is None or not self._window.visible:
+            return      # hidden (stream without Store Insights): nothing to draw, refreshed when shown again
         s, L = self.sim, self._labels
         if self._prewarm_left > 0:
             L["status"].text = f"Preparing placeholder data ... {100.0 * (1 - self._prewarm_left / PREWARM_S):.0f}%"
@@ -1062,10 +1068,13 @@ def start(data_file=None):
     return inst
 
 
-def set_stream_layout(on=True):
-    """Stream layout on/off for the running instance and for instances started later."""
-    global _stream_layout
+def set_stream_layout(on=True, show_window=None):
+    """Stream layout on/off for the running instance and for instances started later. show_window: show the
+    Store Insights window in the stream (None = keep the current choice)."""
+    global _stream_layout, _stream_show_insights
     _stream_layout = bool(on)
+    if show_window is not None:
+        _stream_show_insights = bool(show_window)
     inst = getattr(builtins, _GLOBAL_HANDLE, None)
     if inst is not None and on:
         inst.apply_stream_layout()
