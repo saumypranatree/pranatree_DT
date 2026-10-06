@@ -169,7 +169,68 @@ def add_sun(stage, intensity=SUN_DEFAULTS["intensity"], elevation_deg=SUN_DEFAUL
         xf.ClearXformOpOrder()
         op = xf.AddOrientOp(UsdGeom.XformOp.PrecisionFloat)
         op.Set(sun_orientation(elevation_deg, azimuth_deg, up))
+        _store_direction(light.GetPrim(), elevation_deg, azimuth_deg)
     return SUN
+
+
+SUN_LIMITS = {"intensity": (0.0, 20000.0), "elevation_deg": (5.0, 90.0), "azimuth_deg": (0.0, 360.0)}
+
+
+def _store_direction(prim, elevation_deg, azimuth_deg):
+    """Keep elevation / azimuth on the prim (the orient quaternion alone is awkward to read back)."""
+    prim.CreateAttribute("dt:elevation_deg", Sdf.ValueTypeNames.Float).Set(float(elevation_deg))
+    prim.CreateAttribute("dt:azimuth_deg", Sdf.ValueTypeNames.Float).Set(float(azimuth_deg))
+
+
+def sun_state(stage):
+    """{"sun", "intensity", "elevation_deg", "azimuth_deg"} of the session-layer sun (sun False if missing / hidden)."""
+    prim = stage.GetPrimAtPath(SUN) if stage is not None else None
+    d = SUN_DEFAULTS
+    if not prim or not prim.IsValid():
+        return {"sun": False, "intensity": d["intensity"], "elevation_deg": d["elevation_deg"],
+                "azimuth_deg": d["azimuth_deg"]}
+    light = UsdLux.DistantLight(prim)
+    el = prim.GetAttribute("dt:elevation_deg").Get()
+    az = prim.GetAttribute("dt:azimuth_deg").Get()
+    return {
+        "sun": UsdGeom.Imageable(prim).ComputeVisibility() != UsdGeom.Tokens.invisible,
+        "intensity": float(light.GetIntensityAttr().Get() or 0.0),
+        "elevation_deg": float(el if el is not None else d["elevation_deg"]),
+        "azimuth_deg": float(az if az is not None else d["azimuth_deg"]),
+    }
+
+
+def update_sun(stage, sun=None, intensity=None, elevation_deg=None, azimuth_deg=None):
+    """Change the session-layer sun live; None = keep. Creates it (defaults + given values) when it does not exist.
+    Values are clamped to SUN_LIMITS. Returns the new sun_state()."""
+    cur = sun_state(stage)
+    def pick(key, value):
+        if value is None:
+            return cur[key]
+        lo, hi = SUN_LIMITS[key]
+        value = float(value)
+        return value % 360.0 if key == "azimuth_deg" else max(lo, min(hi, value))
+    new_i, new_el, new_az = pick("intensity", intensity), pick("elevation_deg", elevation_deg), pick("azimuth_deg", azimuth_deg)
+    prim = stage.GetPrimAtPath(SUN)
+    if not prim or not prim.IsValid():
+        if sun is False:
+            return cur
+        add_sun(stage, intensity=new_i, elevation_deg=new_el, azimuth_deg=new_az)
+        prim = stage.GetPrimAtPath(SUN)
+    up = "Y" if UsdGeom.GetStageUpAxis(stage) == UsdGeom.Tokens.y else "Z"
+    with _session(stage):
+        light = UsdLux.DistantLight(prim)
+        if intensity is not None:
+            light.GetIntensityAttr().Set(new_i)
+        if elevation_deg is not None or azimuth_deg is not None:
+            ops = UsdGeom.Xformable(prim).GetOrderedXformOps()
+            if ops:
+                ops[0].Set(sun_orientation(new_el, new_az, up))
+            _store_direction(prim, new_el, new_az)
+        if sun is not None:
+            img = UsdGeom.Imageable(prim)
+            img.MakeVisible() if sun else img.MakeInvisible()
+    return sun_state(stage)
 
 
 def clear(stage, touched_paths):

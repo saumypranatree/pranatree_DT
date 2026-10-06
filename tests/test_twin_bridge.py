@@ -159,6 +159,27 @@ class CommandTest(unittest.TestCase):
                 tb.validate_command(cmd)
 
 
+class LightCommandTest(unittest.TestCase):
+    def test_partial_and_clamped(self):
+        self.assertEqual(tb.validate_command({"cmd": "light", "shadows": False}), {"cmd": "light", "shadows": False})
+        c = tb.validate_command({"cmd": "light", "intensity": 99999, "elevation_deg": 1, "azimuth_deg": 370, "sun": True})
+        self.assertEqual(c, {"cmd": "light", "sun": True, "intensity": 20000.0, "elevation_deg": 5.0, "azimuth_deg": 10.0})
+
+    def test_rejects(self):
+        for bad in ({"cmd": "light"}, {"cmd": "light", "sun": "yes"}, {"cmd": "light", "intensity": "x"},
+                    {"cmd": "light", "azimuth_deg": float("nan")}, {"cmd": "light", "shadows": 1}):
+            with self.assertRaises(ValueError):
+                tb.validate_command(bad)
+
+    def test_state_lighting(self):
+        st = tb.build_state(None, [], OBJECTS, {}, "usd", 0.0, None, False, {}, {},
+                            lighting={"sun": True, "intensity": 3500.0, "elevation_deg": 40.0, "azimuth_deg": 240.0,
+                                      "shadows": True})
+        self.assertEqual(st["lighting"], {"sun": True, "intensity": 3500.0, "elevation_deg": 40.0,
+                                          "azimuth_deg": 240.0, "shadows": True})
+        self.assertNotIn("lighting", tb.build_state(None, [], OBJECTS, {}, "usd", 0.0, None, False, {}, {}))
+
+
 class EnvelopeTest(unittest.TestCase):
     def test_parse_incoming_forms(self):
         body = {"cmd": "reset_cameras"}

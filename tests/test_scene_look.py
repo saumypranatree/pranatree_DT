@@ -138,5 +138,42 @@ class SceneLookTest(unittest.TestCase):
         self.assertIsNone(scene_look.set_sky(self.stage, "/Root/Nope", 100.0))
 
 
+class LiveSunTest(unittest.TestCase):
+    """update_sun / sun_state: the dashboard's light controls change the session-layer sun only."""
+
+    def setUp(self):
+        self.stage = small_building()
+
+    def test_state_without_sun(self):
+        self.assertFalse(scene_look.sun_state(self.stage)["sun"])
+
+    def test_update_creates_then_changes(self):
+        st = scene_look.update_sun(self.stage, sun=True, intensity=5000, elevation_deg=30, azimuth_deg=200)
+        self.assertEqual((st["sun"], st["intensity"], st["elevation_deg"], st["azimuth_deg"]), (True, 5000, 30, 200))
+        st = scene_look.update_sun(self.stage, azimuth_deg=-90)          # wraps, keeps the rest
+        self.assertAlmostEqual(st["azimuth_deg"], 270.0)
+        self.assertEqual((st["intensity"], st["elevation_deg"]), (5000, 30))
+        st = scene_look.update_sun(self.stage, elevation_deg=200, intensity=1e9)   # clamped
+        self.assertEqual((st["elevation_deg"], st["intensity"]), (90.0, 20000.0))
+
+    def test_orientation_follows_direction(self):
+        scene_look.update_sun(self.stage, sun=True, elevation_deg=90, azimuth_deg=0)
+        prim = self.stage.GetPrimAtPath(scene_look.SUN)
+        m = UsdGeom.Xformable(prim).ComputeLocalToWorldTransform(Usd.TimeCode.Default())
+        light_dir = m.TransformDir(Gf.Vec3d(0, 0, -1)).GetNormalized()
+        self.assertLess(light_dir[2], -0.999)                          # sun overhead -> light points down
+
+    def test_off_on_and_session_only(self):
+        scene_look.update_sun(self.stage, sun=True)
+        self.assertFalse(scene_look.update_sun(self.stage, sun=False)["sun"])
+        self.assertTrue(scene_look.update_sun(self.stage, sun=True)["sun"])
+        self.assertIsNone(self.stage.GetRootLayer().GetPrimAtPath(scene_look.SUN))
+        self.assertIsNotNone(self.stage.GetSessionLayer().GetPrimAtPath(scene_look.SUN))
+
+    def test_off_without_sun_creates_nothing(self):
+        scene_look.update_sun(self.stage, sun=False)
+        self.assertFalse(self.stage.GetPrimAtPath(scene_look.SUN))
+
+
 if __name__ == "__main__":
     unittest.main()

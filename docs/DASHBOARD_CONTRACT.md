@@ -22,7 +22,8 @@ Envelope both ways: `{ "event_type": <string>, "payload": <object> }`.
 | `dtCommand` | web -> Kit | `TwinCommand` | user action in the dashboard |
 
 Commands: `focus` (glide camera to the object, select it), `select`, `camera` (Camera 1 / Camera 2), `reset_cameras`,
-`layer` (heatmap / customers / aisles on/off), `glow`.
+`layer` (heatmap / customers / aisles on/off), `glow`, `light` (sun on/off, intensity, elevation, azimuth, renderer shadows on/off - partial updates;
+state field `lighting`).
 
 Transport (verified on Isaac Sim 5.0 / Kit 107.3, @nvidia/ov-web-rtc 6.7): custom messages of the Kit livestream,
 same WebRTC connection as the video - no extra extension, port or server.

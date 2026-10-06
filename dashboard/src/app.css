@@ -503,3 +503,11 @@ button:focus-visible, input:focus-visible, video:focus-visible, a:focus-visible 
   .col-products { display: none; }
   .cab-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Light popover (TwinToolbar > LightControls) */
+.light-pop { width: 260px; }
+.light-switches { display: flex; gap: 6px; margin-bottom: 6px; }
+.light-pop input[type="range"] { width: 100%; }
+.light-pop input[type="range"]:disabled { opacity: 0.4; }
+.light-hint { margin-left: 6px; color: var(--text-muted); font-size: var(--fs-xs); }
+.light-compass { display: flex; justify-content: space-between; color: var(--text-muted); font-size: var(--fs-xs); margin-top: -2px; }

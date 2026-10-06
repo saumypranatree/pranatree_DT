@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.13.0] - 2026-10-06
+### Added
+- Live lighting control from the dashboard: new dtCommand `light` (sun on/off, intensity 0..20000, elevation 5..90 deg,
+  azimuth 0..360 deg, renderer shadows on/off; partial updates, clamped) and TwinState `lighting`.
+  `scene_look.update_sun()` / `sun_state()` change the session-layer sun in place (creates it when missing); the
+  shadow switch (/rtx/shadows/enabled, affects all lights) is restored when the bridge stops.
+- Dashboard: "Sun" button in the twin toolbar with a popover (Sun / Shadows switches, intensity, sun height,
+  compass direction); slider drags are throttled to one command per 120 ms.
+
 ## [1.12.0] - 2026-10-06
 ### Changed
 - Clean stream: with `stream_layout` the "Store Insights (placeholder)" window is now hidden (new setting

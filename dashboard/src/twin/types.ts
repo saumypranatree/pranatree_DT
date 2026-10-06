@@ -72,7 +72,26 @@ export interface TwinState {
   camera: { current: string | null; moving: boolean };
   layers: { heatmap: boolean; customers: boolean; aisles: boolean; in_scene: boolean; glow: number };
   perf: { render_fps: number | null; longest_stall_ms: number | null; profile: string };
+  /** Daylight + shadows (twin_bridge >= 1.13; missing from older extensions). */
+  lighting?: TwinLighting;
 }
+
+/** Sun (session-layer distant light) and renderer shadows. Direction: elevation above the horizon, azimuth =
+ * compass direction OF the sun, clockwise from the store's north (+Y): 90 = east, 180 = south (entrance), 270 = west. */
+export interface TwinLighting {
+  sun: boolean;
+  intensity: number;
+  elevation_deg: number;
+  azimuth_deg: number;
+  shadows: boolean;
+}
+
+/** Ranges the twin accepts for the light command (values outside are clamped). */
+export const LIGHT_LIMITS = {
+  intensity: [0, 20000],
+  elevation_deg: [5, 90],
+  azimuth_deg: [0, 360],
+} as const;
 
 /** Kit -> web when the selection in the twin changes (click in the viewport). null = nothing selected. */
 export interface TwinSelection { path: string | null; type: FixtureType | null; }
@@ -84,7 +103,9 @@ export type TwinCommand =
   | { cmd: 'camera'; name: 'Camera 1' | 'Camera 2' }
   | { cmd: 'reset_cameras' }
   | { cmd: 'layer'; layer: 'heatmap' | 'customers' | 'aisles'; on: boolean }
-  | { cmd: 'glow'; value: number };
+  | { cmd: 'glow'; value: number }
+  // sun / shadows; every field optional - only the given ones change
+  | { cmd: 'light'; sun?: boolean; intensity?: number; elevation_deg?: number; azimuth_deg?: number; shadows?: boolean };
 
 export type TwinStatus = 'connecting' | 'connected' | 'busy' | 'offline' | 'error';
 

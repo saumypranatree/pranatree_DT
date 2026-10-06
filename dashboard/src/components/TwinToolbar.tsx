@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { TwinCommand, TwinState } from '../twin/types';
 import { Icon } from './Icon';
+import { LightControls } from './LightControls';
 
 interface Props {
   state: TwinState | null;
@@ -128,6 +129,8 @@ export function TwinToolbar({ state, send }: Props) {
           </div>
         )}
       </div>
+      <span className="tb-sep" />
+      <LightControls lighting={state?.lighting} send={send} disabled={disabled} />
     </div>
   );
 }

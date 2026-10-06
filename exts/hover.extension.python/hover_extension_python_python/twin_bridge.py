@@ -48,6 +48,8 @@ LAYERS = {"heatmap": "heat", "customers": "customers", "aisles": "aisles"}    # 
 CAMERA_NAMES = ("Camera 1", "Camera 2")
 FIXTURE_TYPES = ("shelf", "wall_fridge", "fridge", "meat_fridge", "vending", "light", "checkout", "bakery", "produce")
 GLOW_RANGE = (0.0, 1000.0)     # dt_heatmap.GLOW_MAX
+LIGHT_RANGES = {"intensity": (0.0, 20000.0), "elevation_deg": (5.0, 90.0), "azimuth_deg": (0.0, 360.0)}  # = types.ts
+SHADOWS_SETTING = "/rtx/shadows/enabled"
 
 # FixtureLive keys -> decimals (None = keep as is)
 LIVE_KEYS = {"stock_percent": 1, "num_products": None, "max_product_pickup": None, "freshness_percent": 1,
@@ -98,7 +100,7 @@ def static_live(entry):
 
 
 def build_state(sim, checkouts, objects, show, mode, glow, camera_current, camera_moving, perf, fixtures,
-                zone_titles=None):
+                zone_titles=None, lighting=None):
     """TwinState dict (dashboard/src/twin/types.ts) from the running simulation.
 
     sim: store_sim.ShopSim or None (store not loaded yet -> zeros); checkouts: StoreLayout.checkouts;
@@ -118,6 +120,11 @@ def build_state(sim, checkouts, objects, show, mode, glow, camera_current, camer
         "perf": {"render_fps": _num(perf.get("render_fps"), 1), "longest_stall_ms": _num(perf.get("longest_stall_ms"), 0),
                  "profile": str(perf.get("profile") or "default")},
     }
+    if lighting is not None:
+        state["lighting"] = {"sun": bool(lighting.get("sun")), "intensity": _num(lighting.get("intensity"), 0) or 0.0,
+                             "elevation_deg": _num(lighting.get("elevation_deg"), 1) or 0.0,
+                             "azimuth_deg": _num(lighting.get("azimuth_deg"), 1) or 0.0,
+                             "shadows": bool(lighting.get("shadows"))}
     if sim is None:
         return state
     kinds = sim.kinds()
@@ -200,6 +207,22 @@ def validate_command(cmd):
         if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
             raise ValueError(f"glow: bad value {v!r}")
         return {"cmd": "glow", "value": max(GLOW_RANGE[0], min(GLOW_RANGE[1], float(v)))}
+    if name == "light":
+        out = {"cmd": "light"}
+        for key in ("sun", "shadows"):
+            if key in cmd:
+                if not isinstance(cmd[key], bool):
+                    raise ValueError(f"light: {key} must be true / false, got {cmd[key]!r}")
+                out[key] = cmd[key]
+        for key, (lo, hi) in LIGHT_RANGES.items():
+            if key in cmd:
+                v = cmd[key]
+                if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+                    raise ValueError(f"light: bad {key} {v!r}")
+                out[key] = float(v) % 360.0 if key == "azimuth_deg" else max(lo, min(hi, float(v)))
+        if len(out) == 1:
+            raise ValueError("light: nothing to change")
+        return out
     raise ValueError(f"unknown command {name!r}")
 
 
@@ -268,6 +291,7 @@ class _PanelRef:
 class TwinBridge:
     def __init__(self, data_file):
         self._data_file = data_file
+        self._saved_shadows = None   # renderer shadow switch before the dashboard changed it
         self._objects = {}
         self._data_mtime = None
         self._last_data_check = 0.0
@@ -307,6 +331,14 @@ class TwinBridge:
 
     def stop(self):
         self._running = False
+        if self._saved_shadows is not None:   # put the renderer's shadow switch back as the app had it
+            try:
+                import carb.settings
+
+                carb.settings.get_settings().set(SHADOWS_SETTING, self._saved_shadows)
+            except Exception:
+                pass
+            self._saved_shadows = None
         _release(self._update_sub)
         self._update_sub = None
         self._subs = []
@@ -374,7 +406,8 @@ class TwinBridge:
             hm._show if hm is not None else {}, hm._mode if hm is not None else "usd",
             hm._glow if hm is not None else 0.0,
             hm._rig.current if hm is not None else None, hm._rig.busy if hm is not None else False,
-            perf, self._fixtures(_instance(dt_info_panels)), zone_titles=store_sim.ZONE_TITLES)
+            perf, self._fixtures(_instance(dt_info_panels)), zone_titles=store_sim.ZONE_TITLES,
+            lighting=self._lighting())
 
     def _fixtures(self, panels):
         """Live values of every fixture in dt_data.json - the same drifting numbers as the info panels show."""
@@ -478,6 +511,10 @@ class TwinBridge:
         if name == "focus":
             self._focus(hm, cmd["path"])
             return
+        if name == "light":
+            self._light(cmd)
+            self._send_now = True
+            return
         if hm is None:
             _log(f"ignored {name}: the heatmap / Store Insights is not running")
             return
@@ -490,6 +527,40 @@ class TwinBridge:
         elif name == "glow":
             hm.set_glow(cmd["value"])
         self._send_now = True          # dashboard sees the result right away
+
+    def _light(self, cmd):
+        """Sun (scene_look, session layer) + the renderer's shadow switch. The shadow setting the app had is
+        restored by stop()."""
+        import carb.settings
+        import omni.usd
+
+        from . import scene_look
+
+        if "shadows" in cmd:
+            settings = carb.settings.get_settings()
+            if self._saved_shadows is None:
+                self._saved_shadows = settings.get(SHADOWS_SETTING)
+            settings.set(SHADOWS_SETTING, bool(cmd["shadows"]))
+        sun_keys = {k: cmd[k] for k in ("sun", "intensity", "elevation_deg", "azimuth_deg") if k in cmd}
+        if sun_keys:
+            stage = omni.usd.get_context().get_stage()
+            if stage is None:
+                _log("ignored light: no stage open")
+                return
+            scene_look.update_sun(stage, **sun_keys)
+
+    def _lighting(self):
+        import carb.settings
+        import omni.usd
+
+        from . import scene_look
+
+        try:
+            state = scene_look.sun_state(omni.usd.get_context().get_stage())
+            state["shadows"] = bool(carb.settings.get_settings().get(SHADOWS_SETTING))
+            return state
+        except Exception:
+            return None
 
     def _select(self, path):
         import omni.usd

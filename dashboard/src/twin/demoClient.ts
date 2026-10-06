@@ -4,8 +4,9 @@
  * Commands update TwinState.layers / camera; focus / select emit a TwinSelection.
  */
 import type { TwinClient, Unsubscribe } from './TwinClient';
-import { ALERTS } from './types';
+import { ALERTS, LIGHT_LIMITS } from './types';
 import type {
+  TwinLighting,
   AisleStat, CheckoutStat, DtData, FixtureLive, TwinCommand, TwinSelection, TwinState, TwinStatus,
 } from './types';
 
@@ -67,6 +68,7 @@ export class DemoClient implements TwinClient {
   private camera: TwinState['camera'] = { current: 'Camera 1', moving: false };
   private moveTicks = 0;
   private layers: TwinState['layers'] = { heatmap: true, customers: true, aisles: false, in_scene: true, glow: 400 };
+  private lighting: TwinLighting = { sun: true, intensity: 3500, elevation_deg: 40, azimuth_deg: 240, shadows: true };
   private lastState: TwinState | null = null;
   private stopped = false;
 
@@ -136,6 +138,17 @@ export class DemoClient implements TwinClient {
       case 'layer':
         this.layers = { ...this.layers, [command.layer]: command.on };
         break;
+      case 'light': {
+        const L = LIGHT_LIMITS;
+        const next = { ...this.lighting };
+        if (command.sun !== undefined) next.sun = command.sun;
+        if (command.shadows !== undefined) next.shadows = command.shadows;
+        if (command.intensity !== undefined) next.intensity = clamp(command.intensity, L.intensity[0], L.intensity[1]);
+        if (command.elevation_deg !== undefined) next.elevation_deg = clamp(command.elevation_deg, L.elevation_deg[0], L.elevation_deg[1]);
+        if (command.azimuth_deg !== undefined) next.azimuth_deg = ((command.azimuth_deg % 360) + 360) % 360;
+        this.lighting = next;
+        break;
+      }
       case 'glow':
         this.layers = { ...this.layers, glow: clamp(command.value, 0, 1000) };
         break;
@@ -294,6 +307,7 @@ export class DemoClient implements TwinClient {
       fixtures,
       camera: { ...this.camera },
       layers: { ...this.layers },
+      lighting: { ...this.lighting },
       perf: { render_fps: null, longest_stall_ms: null, profile: 'demo' },
     };
   }
