@@ -1,0 +1,66 @@
+/*
+ * Pranatree theme - ALL colours, fonts and sizes of the dashboard live here (swap values to re-brand).
+ * Brand: yellow #FFC001, black #000000, green #48A823 (https://pranatree.ai).
+ * Dark control-room look: near-black surfaces frame the live twin; yellow = primary accent,
+ * green = OK / good, amber + red only for alerts.
+ */
+:root {
+  /* brand */
+  --brand-yellow: #ffc001;
+  --brand-black: #000000;
+  --brand-green: #48a823;
+
+  /* surfaces (darkest -> lightest) */
+  --bg: #050505;
+  --surface-1: #0e0e0f;          /* panels */
+  --surface-2: #171719;          /* rows, cards inside panels */
+  --surface-3: #232326;          /* hover, tracks */
+  --border: #2a2a2e;
+  --border-strong: #3a3a40;
+
+  /* text */
+  --text: #f4f4f2;
+  --text-2: #b9b9b4;
+  --text-muted: #85857f;
+  --text-on-accent: #000000;
+
+  /* accents + states */
+  --accent: var(--brand-yellow);
+  --accent-soft: rgba(255, 192, 1, 0.14);
+  --good: #5cc337;               /* brand green, lifted for contrast on black */
+  --good-soft: rgba(72, 168, 35, 0.18);
+  --warn: #ff9f1a;               /* amber - alert only */
+  --warn-soft: rgba(255, 159, 26, 0.16);
+  --crit: #ff4d4f;               /* red - alert only */
+  --crit-soft: rgba(255, 77, 79, 0.16);
+  --info: #6aa9ff;               /* neutral data marks (temperature range band) */
+
+  /* data marks */
+  --bar-track: #26262a;
+  --bar-fill: var(--brand-yellow);
+
+  /* typography */
+  --font-head: 'Barlow Condensed', 'Oswald', 'Roboto Condensed', 'Arial Narrow', sans-serif-condensed, sans-serif;
+  --font-body: 'Barlow', 'Inter', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+  --fs-xs: 0.78rem;
+  --fs-sm: 0.88rem;
+  --fs-md: 1rem;
+  --fs-lg: 1.25rem;
+  --fs-kpi: clamp(1.6rem, 2.1vw, 2.6rem);
+
+  /* geometry */
+  --radius: 10px;
+  --radius-sm: 6px;
+  --gap: 12px;
+  --side-col: clamp(300px, 23vw, 470px);
+  --header-h: 60px;
+}
+
+/* TV / large screens: slightly larger base text for reading from a distance */
+@media (min-width: 1800px) {
+  html { font-size: 17px; }
+}
+@media (max-width: 1400px) {
+  html { font-size: 14px; }
+  :root { --gap: 10px; --header-h: 52px; }
+}
