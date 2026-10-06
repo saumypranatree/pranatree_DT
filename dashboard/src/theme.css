@@ -52,7 +52,9 @@
   --radius: 10px;
   --radius-sm: 6px;
   --gap: 12px;
-  --side-col: clamp(300px, 23vw, 470px);
+  --sidebar-w: 190px;              /* page menu */
+  --split-content: 1fr;            /* split pages: content left ... */
+  --split-twin: 1fr;               /* ... live twin right */
   --header-h: 60px;
 }
 
@@ -63,4 +65,7 @@
 @media (max-width: 1400px) {
   html { font-size: 14px; }
   :root { --gap: 10px; --header-h: 52px; }
+}
+@media (max-width: 1500px) {
+  :root { --sidebar-w: 76px; --split-content: 1.15fr; }
 }

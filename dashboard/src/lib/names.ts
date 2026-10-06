@@ -8,6 +8,9 @@ export function prettyName(path: string): string {
   if (checkout) return `Checkout ${checkout[1]}`;
   const shelf = /^Shelf_(\d+[A-Za-z]*)$/.exec(n);
   if (shelf) return `Shelf ${shelf[1]}`;
+  // wall-fridge cabinet / door without a number is #1 ("SM_WallRefrigerator", "SM_WallRefrigerator_Door")
+  const wall = /^WallRefrigerator(_Door)?(\d*)$/.exec(n);
+  if (wall) return `Wall Fridge ${wall[1] ? 'Door ' : ''}${Number(wall[2] || 1)}`;
   n = n
     .replace('WallRefrigerator', 'Wall Fridge ')
     .replace('MeatRefrigerator', 'Meat Fridge ')
@@ -20,6 +23,7 @@ export function prettyName(path: string): string {
     .replace(/([a-z])([A-Z])/g, '$1 $2')
     .replace(/([A-Za-z])(\d)/g, '$1 $2')
     .replace(/\s+/g, ' ')
+    .replace(/\b0+(\d)/g, '$1')      // "Meat Fridge 01" -> "Meat Fridge 1"
     .trim();
   return n || path;
 }

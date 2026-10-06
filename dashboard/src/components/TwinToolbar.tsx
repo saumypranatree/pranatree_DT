@@ -1,0 +1,133 @@
+import { useEffect, useRef, useState } from 'react';
+import type { TwinCommand, TwinState } from '../twin/types';
+import { Icon } from './Icon';
+
+interface Props {
+  state: TwinState | null;
+  send: (cmd: TwinCommand) => void;
+}
+
+type LayerName = 'heatmap' | 'customers' | 'aisles';
+const LAYERS: { key: LayerName; label: string; title: string }[] = [
+  { key: 'heatmap', label: 'Heatmap', title: 'Footfall heatmap on the floor' },
+  { key: 'customers', label: 'Shoppers', title: 'Simulated customers' },
+  { key: 'aisles', label: 'Aisles', title: 'Most visited aisles (#1 / #2 / #3 badges)' },
+];
+
+/** Compact bar over the live twin: cameras, layer toggles, glow (popover). Clicks are sent as twin commands. */
+export function TwinToolbar({ state, send }: Props) {
+  const layers = state?.layers;
+  const cam = state?.camera;
+  // optimistic local values until the twin reports back
+  const [local, setLocal] = useState<Partial<Record<LayerName, boolean>>>({});
+  const [glow, setGlow] = useState<number | null>(null);
+  const [glowOpen, setGlowOpen] = useState(false);
+  const glowTimer = useRef<number | null>(null);
+  const glowRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => { setLocal({}); }, [layers?.heatmap, layers?.customers, layers?.aisles]);
+  useEffect(() => { if (glowTimer.current == null) setGlow(null); }, [layers?.glow]);
+  useEffect(() => {
+    if (!glowOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (glowRef.current && !glowRef.current.contains(e.target as Node)) setGlowOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setGlowOpen(false); };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [glowOpen]);
+
+  const toggle = (key: LayerName) => {
+    const on = !(local[key] ?? layers?.[key] ?? false);
+    setLocal((l) => ({ ...l, [key]: on }));
+    send({ cmd: 'layer', layer: key, on });
+  };
+
+  const onGlow = (v: number) => {
+    setGlow(v);
+    if (glowTimer.current != null) window.clearTimeout(glowTimer.current);
+    glowTimer.current = window.setTimeout(() => {
+      glowTimer.current = null;
+      send({ cmd: 'glow', value: v });
+    }, 150);
+  };
+
+  const glowValue = glow ?? layers?.glow ?? 0;
+  const disabled = !state;
+
+  return (
+    <div className="twin-toolbar" role="toolbar" aria-label="Twin view controls">
+      <div className="tb-group">
+        <Icon name="camera" size={16} className="tb-icon" />
+        {(['Camera 1', 'Camera 2'] as const).map((name, i) => (
+          <button
+            key={name}
+            type="button"
+            className={`tb-btn ${cam?.current === name ? 'active' : ''}`}
+            onClick={() => send({ cmd: 'camera', name })}
+            disabled={disabled}
+            title={`Glide to ${name}`}
+          >
+            Cam {i + 1}
+          </button>
+        ))}
+        <button type="button" className="tb-btn tb-icon-btn" onClick={() => send({ cmd: 'reset_cameras' })} disabled={disabled} title="Reset cameras">
+          <Icon name="reset" size={15} />
+        </button>
+        {cam?.moving && <span className="tb-note">moving</span>}
+      </div>
+      <span className="tb-sep" />
+      <div className="tb-group">
+        {LAYERS.map(({ key, label, title }) => {
+          const on = local[key] ?? layers?.[key] ?? false;
+          return (
+            <button
+              key={key}
+              type="button"
+              role="switch"
+              aria-checked={on}
+              className={`tb-toggle ${on ? 'on' : ''}`}
+              onClick={() => toggle(key)}
+              disabled={disabled}
+              title={title}
+            >
+              <span className="tb-dot" />
+              {label}
+            </button>
+          );
+        })}
+      </div>
+      <span className="tb-sep" />
+      <div className="tb-group tb-glow" ref={glowRef}>
+        <button
+          type="button"
+          className={`tb-btn tb-icon-btn ${glowOpen ? 'active' : ''}`}
+          onClick={() => setGlowOpen((o) => !o)}
+          disabled={disabled}
+          aria-expanded={glowOpen}
+          title="Glow of the heat colours"
+        >
+          <Icon name="glow" size={15} />
+          <span className="tb-glow-val">{Math.round(glowValue)}</span>
+        </button>
+        {glowOpen && (
+          <div className="tb-popover" role="dialog" aria-label="Glow">
+            <label className="tb-pop-label">
+              Glow <b>{Math.round(glowValue)}</b>
+            </label>
+            <input
+              type="range"
+              min={0}
+              max={1000}
+              step={10}
+              value={glowValue}
+              onChange={(e) => onGlow(Number(e.target.value))}
+              autoFocus
+            />
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
