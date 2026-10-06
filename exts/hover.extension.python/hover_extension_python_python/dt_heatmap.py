@@ -162,6 +162,7 @@ class DTHeatmap:
         self._glow = GLOW
         self._rig = camera_rig.CameraRig(cameras_file())
         self._cam_buttons = {}
+        self._models = {}            # Store Insights switch / slider models (twin_bridge commands keep them in sync)
         self._placed_for = None      # main-window size the Store Insights window was placed for
         self._last_labels = None
         self._mode = HEATMAP_MODE
@@ -189,6 +190,7 @@ class DTHeatmap:
         self._running = False
         self._rig.cancel()
         self._cam_buttons = {}
+        self._models = {}
         if self._sub is not None:
             _release(self._sub)
         self._sub = None
@@ -759,6 +761,40 @@ class DTHeatmap:
         except Exception as exc:
             carb.log_error(f"[dt_heatmap] camera switch failed: {exc}")
 
+    def glide_to_pose(self, pose):
+        """Glide Kit's perspective camera to any camera_rig.Pose (twin_bridge "focus"). Returns True if started."""
+        stage = omni.usd.get_context().get_stage()
+        vp = self._viewport_api()
+        if stage is None or vp is None:
+            return False
+        if not self._rig.defaults:
+            self._camera_defaults(stage, vp)     # so the camera buttons work afterwards
+        view = self._read_pose(stage, vp.camera_path)
+        ok = self._rig.glide_to(pose, view, time.monotonic())
+        if ok:
+            if str(vp.camera_path) != _PERSP:
+                vp.camera_path = _PERSP
+            self._tick_cameras(stage)
+        self._update_camera_ui()
+        return ok
+
+    def set_layer(self, key, on):
+        """Switch "heat" / "customers" / "aisles" like the Store Insights check box (and keep the box in sync)."""
+        model = self._models.get(key)
+        if model is not None and model.get_value_as_bool() != bool(on):
+            model.set_value(bool(on))            # its callback calls _toggle
+        elif self._show.get(key) != bool(on):
+            self._toggle(key, bool(on))
+
+    def set_glow(self, value):
+        """Glow slider value (clamped to its range), Store Insights slider kept in sync."""
+        value = max(0.0, min(GLOW_MAX, float(value)))
+        model = self._models.get("glow")
+        if model is not None:
+            model.set_value(value)               # its callback calls _set_glow
+        if self._glow != value:
+            self._set_glow(value)
+
     def _reset_cameras(self):
         self._rig.reset()
         self._update_camera_ui()
@@ -816,7 +852,7 @@ class DTHeatmap:
             btn.checked = name == self._rig.current
         label = self._labels.get("camera_status")
         if label is not None:
-            target = self._rig._glide[3] if busy else None
+            target = (self._rig._glide[3] or "the selected object") if busy else None
             label.text = (f"Moving to {target} ..." if busy else
                           f"Showing {self._rig.current} (moves are remembered)" if self._rig.current else
                           "Free view - pick a camera")
@@ -845,6 +881,7 @@ class DTHeatmap:
                                 cb = ui.CheckBox(width=22)
                                 cb.model.set_value(self._show[key])
                                 cb.model.add_value_changed_fn(lambda m, k=key: self._toggle(k, m.get_value_as_bool()))
+                                self._models[key] = cb.model
                                 ui.Label(text)
                         with ui.HStack(height=22):
                             cb = ui.CheckBox(width=22)
@@ -856,6 +893,7 @@ class DTHeatmap:
                             glow = ui.FloatSlider(min=0.0, max=GLOW_MAX, step=10.0)
                             glow.model.set_value(self._glow)
                             glow.model.add_value_changed_fn(lambda m: self._set_glow(m.get_value_as_float()))
+                            self._models["glow"] = glow.model
                         ui.Button("Reset placeholder data", height=26, clicked_fn=self._reset)
                         ui.Spacer(height=4)
                         ui.Label("Store size (measured from the stage)", style={"font_size": 15})

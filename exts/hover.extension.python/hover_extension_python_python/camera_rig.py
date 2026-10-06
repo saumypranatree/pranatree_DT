@@ -121,6 +121,60 @@ def fit_focal(matrix, h_aperture, aspect, points, margin=FIT_MARGIN):
     return margin * min(h_aperture / (2.0 * sx), v_aperture / (2.0 * sy))
 
 
+FOCUS_ELEVATION_DEG = 50.0    # focus view (dashboard "focus" command): looks down at the object at this angle
+FOCUS_FILL = 0.7              # ... and the object's bounding box fills 70 % of the view
+
+
+def focus_pose(bmin, bmax, eye=None, aspect=16.0 / 9.0, up_axis="Z", min_distance=0.0,
+               focal_length=DEFAULT_FOCAL, h_aperture=DEFAULT_H_APERTURE,
+               elevation_deg=FOCUS_ELEVATION_DEG, fill=FOCUS_FILL, visible_x=(0.0, 1.0)):
+    """Angled view framing the world box (bmin, bmax): looks at the box centre from above at `elevation_deg`,
+    facing the box's long side (the front of a shelf), from the side the camera `eye` is on now (so the glide
+    does not swing round the object). The distance is the smallest at which all 8 box corners fit inside
+    `fill` of the view. visible_x = (left, right) part of the view width (0..1) that is not covered, e.g. by the
+    Store Insights window floating over the stream: the box is framed and centred inside it.
+    Returns a Pose orbiting around the box centre."""
+    up = Gf.Vec3d(0, 0, 1) if str(up_axis).upper() == "Z" else Gf.Vec3d(0, 1, 0)
+    ha, hb = (Gf.Vec3d(1, 0, 0), Gf.Vec3d(0, 1, 0)) if up[2] else (Gf.Vec3d(1, 0, 0), Gf.Vec3d(0, 0, 1))
+    lo, hi = Gf.Vec3d(*bmin), Gf.Vec3d(*bmax)
+    c = (lo + hi) * 0.5
+    size = hi - lo
+    sa, sb = abs(Gf.Dot(size, ha)), abs(Gf.Dot(size, hb))
+    to_eye = None
+    if eye is not None:
+        v = Gf.Vec3d(*eye) - c
+        v = v - up * Gf.Dot(v, up)                  # horizontal part
+        if v.GetLength() > 1e-6:
+            to_eye = v.GetNormalized()
+    if max(sa, sb) > 1.3 * max(min(sa, sb), 1e-9):  # elongated: look at the long side
+        side = hb if sa >= sb else ha
+        if to_eye is not None and Gf.Dot(to_eye, side) < 0:
+            side = -side
+    else:                                           # roughly square: keep the current direction
+        side = to_eye if to_eye is not None else -hb
+    el = math.radians(elevation_deg)
+    fwd = (-side * math.cos(el) - up * math.sin(el)).GetNormalized()    # camera -> object, looking down
+    right = Gf.Cross(fwd, up).GetNormalized()
+    cam_up = Gf.Cross(right, fwd).GetNormalized()
+    x0, x1 = max(0.0, min(visible_x)), min(1.0, max(visible_x))
+    if x1 - x0 < 0.2:                               # (almost) nothing visible: use the whole view
+        x0, x1 = 0.0, 1.0
+    tan_full = h_aperture / (2.0 * focal_length)
+    tan_v = tan_full * fill / max(aspect, 1e-6)
+    tan_h = tan_full * fill * (x1 - x0)            # half width of the visible part
+    shift = (x0 + x1) - 1.0                         # its centre in NDC (-1 left .. 1 right)
+    dist = float(min_distance)
+    for x in (lo[0], hi[0]):
+        for y in (lo[1], hi[1]):
+            for z in (lo[2], hi[2]):
+                d = Gf.Vec3d(x, y, z) - c
+                need = max(abs(Gf.Dot(d, right)) / tan_h, abs(Gf.Dot(d, cam_up)) / tan_v) - Gf.Dot(d, fwd)
+                dist = max(dist, need)
+    eye_pos = c - fwd * dist - right * (shift * dist * tan_full)   # slide sideways: box centre at `shift`
+    matrix = Gf.Matrix4d(1.0).SetLookAt(eye_pos, eye_pos + fwd, up).GetInverse()
+    return Pose(matrix, focal_length, h_aperture, c)
+
+
 class CameraRig:
     """Saved poses + the glide state. The Kit side reads/writes the real viewport camera."""
 
@@ -129,7 +183,8 @@ class CameraRig:
         self.saved = self._load()          # name -> Pose (only views the user has moved)
         self.defaults = {}                 # name -> Pose, computed from the stage
         self.current = None                # camera currently shown (None = free view)
-        self._glide = None                 # (start Pose, target Pose, t0, name)
+        self._glide = None                 # (start Pose, target Pose, t0, name - None for a focus glide)
+        self._free_from_view = False       # free view reached by a focus glide: next glide starts from the view
 
     # ---------------------------------------------------------------- poses
     def set_defaults(self, camera1, camera2):
@@ -153,11 +208,29 @@ class CameraRig:
         if self.current is not None:       # remember where the user left the previous camera
             self.remember(self.current, view)
             start = view
-        elif name == "Camera 1":
-            start = view                   # free view -> Camera 1: glide from what is on screen
+        elif name == "Camera 1" or (self._free_from_view and view is not None):
+            start = view                   # free view -> Camera 1 (or after a focus): glide from what is on screen
         else:
             start = self.pose("Camera 1")  # free view -> Camera 2: always starts at Camera 1 (agreed)
         self._glide = (start, self.pose(name), now, name)
+        self._free_from_view = False
+        return True
+
+    def glide_to(self, target, view, now):
+        """Glide to any pose (e.g. framing an object for the dashboard's "focus"). A glide already running
+        is redirected from where the camera is now. The camera view being left is remembered as for a camera
+        button; afterwards the view is free (no camera chosen) and the next camera glide starts from it.
+        Returns False if there is no start view."""
+        if self._glide is not None:
+            start0, target0, t0, _ = self._glide
+            view = interpolate(start0, target0, (now - t0) / TRANSITION_S)
+        elif self.current is not None:
+            self.remember(self.current, view)
+        if view is None:
+            return False
+        self.current = None
+        self._glide = (view, target, now, None)
+        self._free_from_view = True
         return True
 
     def remember(self, name, view):
@@ -171,6 +244,7 @@ class CameraRig:
         self._save()
         self._glide = None
         self.current = None
+        self._free_from_view = False
 
     def cancel(self):
         self._glide = None

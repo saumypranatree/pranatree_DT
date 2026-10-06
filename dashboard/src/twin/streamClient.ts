@@ -1,14 +1,323 @@
 /**
- * STUB - replaced by the integration work (agent 2): WebRTC stream from Isaac Sim (@nvidia/ov-web-rtc,
- * same setup as web/src/main.ts) + dtState / dtSelection / dtCommand messages. Keep this signature.
+ * Stream client: live video of the Isaac Sim twin (WebRTC, @nvidia/ov-web-rtc 6.x) + the dashboard messages
+ * over the same connection (custom messages of Kit's livestream, see docs/DASHBOARD_CONTRACT.md):
+ *   Kit -> web  dtState (TwinState, ~1/s), dtSelection (TwinSelection)
+ *   web -> Kit  dtCommand (TwinCommand)
+ * Kit side: exts/hover.extension.python/hover_extension_python_python/twin_bridge.py.
+ *
+ * Usage:
+ *   const twin = createStreamClient();            // server: ?server=<ip> URL parameter, else the page's host
+ *   twin.onStatus((s, detail) => ...);            // 'connecting' -> 'connected' | 'busy' | 'offline' | 'error'
+ *   twin.onState((state) => ...);
+ *   await twin.connect(videoElement);             // never rejects - problems are reported through onStatus
+ *   twin.send({ cmd: 'focus', path: '/Root/SM_Shelf_1A' });
+ *   twin.disconnect();
+ *
+ * Note for React: ov-web-rtc moves the <video> into a <div> it creates (inside the video's parent). Give the
+ * <video> its own wrapper element (e.g. <div className="twin-video"><video/></div>) whose children React does
+ * not otherwise render. disconnect() puts the video back where it was.
  */
-import type { TwinClient } from './TwinClient';
+import {
+  AppStreamer,
+  EventStatus,
+  LogLevel,
+  StreamType,
+  type ApplicationMessage,
+  type DirectConfig,
+  type StreamEvent,
+  type StreamMessage,
+  type StreamProps,
+} from '@nvidia/ov-web-rtc';
+import type { TwinClient, Unsubscribe } from './TwinClient';
+import type { TwinCommand, TwinSelection, TwinState, TwinStatus } from './types';
 
 export interface StreamClientOptions {
   /** Signaling server host; default: ?server=<ip> URL parameter, else window.location.hostname. */
   server?: string;
+  /** Signaling port of Kit's livestream (default 49100). */
+  signalingPort?: number;
+  /** Stream size / rate requested from Kit (default 1280 x 720 @ 30 - what the laptop GPU renders smoothly). */
+  width?: number;
+  height?: number;
+  fps?: number;
+  /** Reconnect attempts of the WebRTC library before giving up (default 2 -> a missing twin is reported quickly). */
+  maxReconnects?: number;
+  /** ov-web-rtc log level (default WARN). */
+  logLevel?: LogLevel;
 }
 
-export function createStreamClient(_options: StreamClientOptions = {}): TwinClient {
-  throw new Error('streamClient not implemented yet - open the dashboard with ?demo to use demo data');
+const EV_STATE = 'dtState';
+const EV_SELECTION = 'dtSelection';
+const EV_COMMAND = 'dtCommand';
+const VIDEO_ID = 'twin-stream-video';
+const NO_STATE_WARN_MS = 8000;
+
+type Listener<T extends unknown[]> = (...args: T) => void;
+
+class Emitter<T extends unknown[]> {
+  private listeners = new Set<Listener<T>>();
+  on(cb: Listener<T>): Unsubscribe {
+    this.listeners.add(cb);
+    return () => {
+      this.listeners.delete(cb);
+    };
+  }
+  emit(...args: T): void {
+    for (const cb of [...this.listeners]) {
+      try {
+        cb(...args);
+      } catch (err) {
+        console.error('[twin] listener failed:', err);
+      }
+    }
+  }
+}
+
+function defaultServer(): string {
+  if (typeof window === 'undefined') return 'localhost';
+  return new URLSearchParams(window.location.search).get('server') ?? window.location.hostname;
+}
+
+function text(info: unknown): string {
+  if (info instanceof Error) return info.message;
+  if (typeof info === 'string') return info;
+  if (info && typeof info === 'object' && 'info' in info) return text((info as StreamEvent).info);
+  try {
+    return JSON.stringify(info);
+  } catch {
+    return String(info);
+  }
+}
+
+/** Failed start -> dashboard status + a plain message. */
+export function classifyStartError(info: unknown, server: string): { status: TwinStatus; detail: string } {
+  const t = text(info);
+  const low = t.toLowerCase();
+  if (/(busy|in use|already|another (client|session|user)|max(imum)? (number of )?(clients|sessions|connections)|session limit|0xc0f22219|rejected)/.test(low)) {
+    return {
+      status: 'busy',
+      detail: 'The digital twin is already being watched in another browser window. Close it there and reload this page.',
+    };
+  }
+  if (/(timeout|timed out|unreachable|refused|websocket|signal|network|failed to connect|no response|0xc0f2220|server)/.test(low)) {
+    return {
+      status: 'offline',
+      detail: `The digital twin is not reachable at ${server}. Is Isaac Sim running (scripts/run_stream.sh)? (${t})`,
+    };
+  }
+  return { status: 'error', detail: `The twin stream could not start: ${t}` };
+}
+
+class StreamClient implements TwinClient {
+  private opts: Required<Omit<StreamClientOptions, 'server'>> & { server: string };
+  private streamer: AppStreamer | null = null;
+  private connecting: Promise<void> | null = null;
+  private connected = false;
+  private status: TwinStatus | null = null;
+  private stateEv = new Emitter<[TwinState]>();
+  private selectionEv = new Emitter<[TwinSelection]>();
+  private statusEv = new Emitter<[TwinStatus, string | undefined]>();
+  private lastState: TwinState | null = null;
+  private lastSelection: TwinSelection | null = null;
+  private lastDetail: string | undefined;
+  private video: HTMLVideoElement | null = null;
+  private videoHome: { parent: Node; next: Node | null; id: string } | null = null;
+  private noStateTimer: ReturnType<typeof setTimeout> | null = null;
+
+  constructor(options: StreamClientOptions) {
+    this.opts = {
+      server: options.server ?? defaultServer(),
+      signalingPort: options.signalingPort ?? 49100,
+      width: options.width ?? 1280,
+      height: options.height ?? 720,
+      fps: options.fps ?? 30,
+      maxReconnects: options.maxReconnects ?? 2,
+      logLevel: options.logLevel ?? LogLevel.WARN,
+    };
+  }
+
+  // ---------------------------------------------------------------- subscriptions
+  onState(cb: (state: TwinState) => void): Unsubscribe {
+    if (this.lastState) cb(this.lastState);
+    return this.stateEv.on(cb);
+  }
+
+  onSelection(cb: (selection: TwinSelection) => void): Unsubscribe {
+    if (this.lastSelection) cb(this.lastSelection);
+    return this.selectionEv.on(cb);
+  }
+
+  onStatus(cb: (status: TwinStatus, detail?: string) => void): Unsubscribe {
+    if (this.status) cb(this.status, this.lastDetail);
+    return this.statusEv.on(cb);
+  }
+
+  private setStatus(status: TwinStatus, detail?: string): void {
+    if (status === this.status && detail === this.lastDetail) return;
+    this.status = status;
+    this.lastDetail = detail;
+    this.statusEv.emit(status, detail);
+  }
+
+  // ---------------------------------------------------------------- connection
+  connect(video: HTMLVideoElement | null): Promise<void> {
+    if (this.connecting) return this.connecting; // e.g. React StrictMode double effect
+    this.connecting = this.start(video).finally(() => {
+      this.connecting = null;
+    });
+    return this.connecting;
+  }
+
+  private async start(video: HTMLVideoElement | null): Promise<void> {
+    if (this.connected && this.streamer) return;
+    if (!video) {
+      this.setStatus('error', 'No video element to show the twin in.');
+      return;
+    }
+    this.attachVideo(video);
+    this.setStatus('connecting', `Connecting to the digital twin at ${this.opts.server} ...`);
+    const streamer = new AppStreamer();
+    this.streamer = streamer;
+    let failed = false;
+    const fail = (info: unknown) => {
+      if (failed || this.streamer !== streamer) return;
+      failed = true;
+      const { status, detail } = classifyStartError(info, this.opts.server);
+      console.warn('[twin] stream start failed:', text(info));
+      this.connected = false;
+      this.setStatus(status, detail);
+    };
+
+    const config: DirectConfig = {
+      videoElementId: video.id,
+      signalingServer: this.opts.server,
+      signalingPort: this.opts.signalingPort,
+      width: this.opts.width,
+      height: this.opts.height,
+      fps: this.opts.fps,
+      maxReconnects: this.opts.maxReconnects,
+      onStart: (ev: StreamEvent) => {
+        if (this.streamer !== streamer) return;
+        if (ev.status === EventStatus.SUCCESS) {
+          this.connected = true;
+          this.setStatus('connected');
+          this.armNoStateWarning();
+        } else if (ev.status === EventStatus.ERROR || ev.status === EventStatus.CANCELED) {
+          fail(ev.info);
+        }
+      },
+      onStop: (ev: StreamEvent) => this.onEnded(streamer, ev),
+      onTerminate: (ev: StreamEvent) => this.onEnded(streamer, ev),
+      onCustomEvent: (msg: ApplicationMessage | StreamMessage) => this.onMessage(msg),
+    };
+    const props: StreamProps = { streamSource: StreamType.DIRECT, logLevel: this.opts.logLevel, streamConfig: config };
+    try {
+      const result = await streamer.connect(props);
+      if (result.status === EventStatus.ERROR || result.status === EventStatus.CANCELED) fail(result.info);
+    } catch (err) {
+      fail(err);
+    }
+  }
+
+  private onEnded(streamer: AppStreamer, ev: StreamEvent): void {
+    if (this.streamer !== streamer) return;
+    const wasConnected = this.connected;
+    this.connected = false;
+    this.clearNoStateWarning();
+    if (wasConnected) {
+      this.setStatus('offline', `The twin stream stopped (${text(ev.info) || 'connection closed'}). Reload the page to reconnect.`);
+    }
+  }
+
+  disconnect(): void {
+    const streamer = this.streamer;
+    this.streamer = null;
+    this.connected = false;
+    this.clearNoStateWarning();
+    if (streamer) {
+      streamer.terminate().catch(() => undefined);
+    }
+    this.restoreVideo();
+    this.setStatus('offline', 'Disconnected.');
+  }
+
+  /** ov-web-rtc finds the video by id and moves it into a wrapper div: remember where it was. */
+  private attachVideo(video: HTMLVideoElement): void {
+    if (this.video !== video) {
+      this.restoreVideo();
+      this.video = video;
+      if (video.parentNode) this.videoHome = { parent: video.parentNode, next: video.nextSibling, id: video.id };
+    }
+    if (!video.id) video.id = VIDEO_ID;
+    video.muted = true;
+    video.playsInline = true;
+    video.autoplay = true;
+  }
+
+  private restoreVideo(): void {
+    const video = this.video;
+    const home = this.videoHome;
+    this.video = null;
+    this.videoHome = null;
+    if (!video || !home) return;
+    const wrapper = video.parentNode;
+    if (wrapper && wrapper !== home.parent) {
+      try {
+        home.parent.insertBefore(video, home.next && home.next.parentNode === home.parent ? home.next : null);
+        if (wrapper.parentNode === home.parent && wrapper.childNodes.length === 0) home.parent.removeChild(wrapper);
+      } catch {
+        /* DOM already gone (page unmounted) */
+      }
+    }
+    if (!home.id && video.id === VIDEO_ID) video.removeAttribute('id');
+  }
+
+  // ---------------------------------------------------------------- messages
+  private onMessage(msg: ApplicationMessage | StreamMessage): void {
+    if (!msg || typeof msg !== 'object' || !('event_type' in msg)) return; // stream-level messages
+    let payload: unknown = msg.payload;
+    if (typeof payload === 'string') {
+      try {
+        payload = JSON.parse(payload);
+      } catch {
+        return;
+      }
+    }
+    if (!payload || typeof payload !== 'object') return;
+    if (msg.event_type === EV_STATE) {
+      this.lastState = payload as TwinState;
+      this.armNoStateWarning();
+      this.stateEv.emit(this.lastState);
+    } else if (msg.event_type === EV_SELECTION) {
+      this.lastSelection = payload as TwinSelection;
+      this.selectionEv.emit(this.lastSelection);
+    }
+  }
+
+  send(command: TwinCommand): void {
+    const streamer = this.streamer;
+    if (!streamer || !this.connected) {
+      console.warn('[twin] not connected - command dropped:', command);
+      return;
+    }
+    const message: ApplicationMessage = { event_type: EV_COMMAND, payload: { ...command } };
+    streamer.sendMessage(message).catch((err: unknown) => console.warn('[twin] command not sent:', text(err), command));
+  }
+
+  /** Video works but no dtState arrives: the twin bridge is probably off (bridge_enabled). Logged only. */
+  private armNoStateWarning(): void {
+    this.clearNoStateWarning();
+    this.noStateTimer = setTimeout(() => {
+      if (this.connected) console.warn('[twin] connected, but no dtState for 8 s - is the twin bridge enabled in Isaac Sim?');
+    }, NO_STATE_WARN_MS);
+  }
+
+  private clearNoStateWarning(): void {
+    if (this.noStateTimer) clearTimeout(this.noStateTimer);
+    this.noStateTimer = null;
+  }
+}
+
+export function createStreamClient(options: StreamClientOptions = {}): TwinClient {
+  return new StreamClient(options);
 }

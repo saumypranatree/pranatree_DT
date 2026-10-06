@@ -21,6 +21,7 @@ Replaces the earlier hover prim-path tooltip (it is stopped automatically).
 """
 
 import builtins
+import functools
 import hashlib
 import json
 import math
@@ -135,6 +136,7 @@ def _log(msg):
     carb.log_warn(f"[dt_info_panels] {msg}")
 
 
+@functools.lru_cache(maxsize=8192)   # same text -> same seed (no md5 on every value refresh)
 def _seed(text):
     return int(hashlib.md5(text.encode("utf-8")).hexdigest()[:8], 16)
 

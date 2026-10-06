@@ -1,5 +1,5 @@
 [package]
-version = "1.10.0"
+version = "1.11.0"
 category = "Simulation"
 title = "hover.extension.python"
 description = "Digital twin info panels: hover or select shelves, refrigerators, vending machine and lights to see their data"
@@ -39,6 +39,10 @@ exts."hover.extension.python".heatmap_autostart = true
 # Streaming (scripts/run_stream.sh sets it): other panels, menu / status bar, viewport toolbar and HUD hidden,
 # Store Insights floats top-right over it. Normal runs keep the full editor layout.
 exts."hover.extension.python".stream_layout = false
+# Dashboard bridge (twin_bridge.py, docs/DASHBOARD_CONTRACT.md): sends the live store state (dtState ~1/s) and the
+# selection (dtSelection) to the web dashboard and accepts its commands (dtCommand), over the WebRTC stream's
+# custom messages. "auto" = on when stream_layout is on; true / false to force.
+exts."hover.extension.python".bridge_enabled = "auto"
 # Streaming lighting mode: "stage" (store lights + sky, see sky_light_intensity), "camera" (headlight),
 # "off", or "" to leave the viewport's Lighting menu as it is.
 exts."hover.extension.python".stream_lighting = "stage"

@@ -1,0 +1,622 @@
+"""Twin bridge: connects the running digital twin to the web dashboard (docs/DASHBOARD_CONTRACT.md).
+
+Transport: custom messages of Kit's WebRTC livestream (the same connection that carries the video).
+The livestream plugin (omni.kit.streamsdk.plugins, carb.livestream-rtc) listens on Kit's message bus:
+    * push "omni.kit.livestream.send_message" with payload {"message": "<text>"} -> the text goes to the browser
+      as it is (at most 65535 bytes; fails while no browser is connected). @nvidia/ov-web-rtc 6.x only accepts
+      {"messageType": "json", "messageRecipient": "kit", "data": "<envelope as JSON text>"} and hands the
+      envelope to onCustomEvent (a bare envelope is silently dropped), so that wrapper is sent.
+    * a message from the browser (AppStreamer.sendMessage({event_type, payload})) arrives as the message bus
+      event "omni.kit.livestream.receive_message" with payload {"message": '{"event_type", "id", "payload"}'}.
+    * "omni.kit.streamsdk.client_connected" / "client_disconnected" when a browser joins / leaves; messages are
+      only sent while one is connected.
+(omni.kit.livestream.messaging - NVIDIA's helper for this - is not part of Isaac Sim 5.0 and not needed.)
+
+Envelope both ways: {"event_type": <str>, "payload": <object>}
+    Kit -> web  "dtState"      TwinState, about once per second (and right after a browser connects)
+    Kit -> web  "dtSelection"  TwinSelection, when the selected fixture changes
+    web -> Kit  "dtCommand"    TwinCommand: focus / select / camera / reset_cameras / layer / glow
+
+Everything runs on Kit's main thread (update + message bus callbacks); USD changes only in the session layer
+(camera glide via dt_heatmap, selection). The top part of this file is pure Python (unit tested in
+tests/test_twin_bridge.py); omni / carb are imported only inside TwinBridge.
+"""
+
+import json
+import math
+import os
+import time
+import uuid
+
+# ------------------------------------------------------------------ protocol constants
+EV_STATE = "dtState"
+EV_SELECTION = "dtSelection"
+EV_COMMAND = "dtCommand"
+SEND_EVENT = "omni.kit.livestream.send_message"          # message bus -> browser
+RECEIVE_EVENT = "omni.kit.livestream.receive_message"    # browser -> message bus
+CLIENT_CONNECTED = "omni.kit.streamsdk.client_connected"
+CLIENT_DISCONNECTED = "omni.kit.streamsdk.client_disconnected"
+STATE_PERIOD_S = 1.0
+MAX_MESSAGE_CHARS = 60000      # plugin limit is 65535 bytes per custom message
+PART_CHARS = 16000             # larger payloads go in parts (format understood by @nvidia/ov-web-rtc 6.x)
+
+ZONE_ORDER = ["aisle", "fridge", "produce", "bakery", "vending", "checkout"]   # same as dt_heatmap.ZONE_ORDER
+ZONE_TITLES_FALLBACK = {"aisle": "Shelf aisles", "fridge": "Fridges", "produce": "Produce", "bakery": "Bakery",
+                        "vending": "Vending", "checkout": "Checkouts"}
+TOP_PRODUCTS = 8
+LAYERS = {"heatmap": "heat", "customers": "customers", "aisles": "aisles"}    # contract name -> dt_heatmap key
+CAMERA_NAMES = ("Camera 1", "Camera 2")
+FIXTURE_TYPES = ("shelf", "wall_fridge", "fridge", "meat_fridge", "vending", "light", "checkout", "bakery", "produce")
+GLOW_RANGE = (0.0, 1000.0)     # dt_heatmap.GLOW_MAX
+
+# FixtureLive keys -> decimals (None = keep as is)
+LIVE_KEYS = {"stock_percent": 1, "num_products": None, "max_product_pickup": None, "freshness_percent": 1,
+             "door_status": None, "temperature_c": 2, "power_w": 1, "status": None, "transactions_today": None,
+             "avg_basket_inr": 0}
+
+
+# ------------------------------------------------------------------ pure helpers (unit tested)
+def _num(v, nd=1):
+    """Finite float rounded to `nd` decimals (None for NaN / inf / not a number)."""
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(f):
+        return None
+    return round(f, nd)
+
+
+def paths_by_name(objects):
+    """dt_data.json objects -> {prim name: prim path} (store_sim works with prim names)."""
+    return {p.rsplit("/", 1)[-1]: p for p in objects}
+
+
+def fixture_live(kind, values):
+    """Live values (as dt_info_panels._live_values returns them) -> FixtureLive dict of the contract."""
+    out = {"type": kind}
+    for key, nd in LIVE_KEYS.items():
+        if key not in values or values[key] is None:
+            continue
+        v = values[key]
+        if nd is None:
+            out[key] = v if isinstance(v, str) else int(round(float(v)))
+        else:
+            n = _num(v, nd)
+            if n is not None:
+                out[key] = int(n) if nd == 0 else n
+    return out
+
+
+def static_live(entry):
+    """Fallback when the info panels are not running: the data file values themselves."""
+    v = {k: entry[k] for k in LIVE_KEYS if k in entry}
+    for k in ("door_status", "status"):
+        if k in v:
+            v[k] = str(v[k]).upper()
+    return v
+
+
+def build_state(sim, checkouts, objects, show, mode, glow, camera_current, camera_moving, perf, fixtures,
+                zone_titles=None):
+    """TwinState dict (dashboard/src/twin/types.ts) from the running simulation.
+
+    sim: store_sim.ShopSim or None (store not loaded yet -> zeros); checkouts: StoreLayout.checkouts;
+    objects: dt_data.json "objects" (prim path -> entry); show: dt_heatmap._show; perf: dict with render_fps,
+    longest_stall_ms, profile; fixtures: {path: FixtureLive}."""
+    titles = zone_titles or ZONE_TITLES_FALLBACK
+    by_name = paths_by_name(objects)
+    state = {
+        "sim_time_s": 0.0,
+        "store": {"customers": 0, "carts": 0, "baskets": 0, "avg_time_in_store_min": 0.0, "visits_total": 0,
+                  "avg_stop_s": 0.0},
+        "zones": [], "checkouts": [], "aisles": [], "products": [],
+        "fixtures": fixtures,
+        "camera": {"current": camera_current, "moving": bool(camera_moving)},
+        "layers": {"heatmap": bool(show.get("heat", True)), "customers": bool(show.get("customers", True)),
+                   "aisles": bool(show.get("aisles", True)), "in_scene": mode == "usd", "glow": _num(glow, 1) or 0.0},
+        "perf": {"render_fps": _num(perf.get("render_fps"), 1), "longest_stall_ms": _num(perf.get("longest_stall_ms"), 0),
+                 "profile": str(perf.get("profile") or "default")},
+    }
+    if sim is None:
+        return state
+    kinds = sim.kinds()
+    state["sim_time_s"] = _num(sim.sim_time, 1)
+    state["store"] = {
+        "customers": len(sim.customers), "carts": int(kinds.get("cart", 0)), "baskets": int(kinds.get("basket", 0)),
+        "avg_time_in_store_min": _num(sim.avg_trip_s() / 60.0, 1),
+        "visits_total": int(sum(sim.zone_visits.values())),
+        "avg_stop_s": _num(sim.dwell_sum / max(sim.dwell_count, 1), 1),
+    }
+    hours = max(sim.sim_time / 3600.0, 1e-6)
+    state["zones"] = [{"zone": z, "title": titles.get(z, z), "visits_per_hour": _num(sim.zone_visits.get(z, 0) / hours, 1)}
+                      for z in ZONE_ORDER if z in sim.zones or z == "checkout"]
+    state["checkouts"] = [{
+        "path": by_name.get(c.name, c.name), "label": c.label, "open": bool(c.usable),
+        "queue": len(c.queue) if c.usable else 0, "avg_wait_s": _num(c.avg_wait(), 1), "served": int(c.served),
+    } for c in sorted(checkouts, key=lambda c: c.label)]
+
+    def top_item(a):
+        return max(a.items, key=lambda i: sim.sales.get(i, 0)) if a.items else "-"
+
+    state["aisles"] = [{"name": a.name, "fixtures": [by_name.get(n, n) for n in a.fixtures],
+                        "visits_per_hour": _num(sim.visits_per_hour(a), 1), "top_item": top_item(a)}
+                       for a in sim.top_aisles()]
+    state["products"] = [{"name": n, "units": int(v)} for n, v in sim.sales.most_common(TOP_PRODUCTS)]
+    return state
+
+
+def resolve_fixture(path, registry):
+    """Selected prim path -> registered fixture path at or above it (picking hits a sub-mesh), else None."""
+    if not path or not isinstance(path, str):
+        return None
+    p = path.rstrip("/")
+    while p:
+        if p in registry:
+            return p
+        p = p.rsplit("/", 1)[0]
+    return None
+
+
+def selection_payload(path, registry):
+    """TwinSelection for a resolved fixture path (or None)."""
+    if path is None:
+        return {"path": None, "type": None}
+    kind = (registry.get(path) or {}).get("type")
+    return {"path": path, "type": kind if kind in FIXTURE_TYPES else None}
+
+
+def _is_prim_path(p):
+    return (isinstance(p, str) and p.startswith("/") and len(p) < 512 and ".." not in p
+            and all(ch.isalnum() or ch in "/_-" for ch in p))
+
+
+def validate_command(cmd):
+    """dtCommand payload -> normalised command dict. Raises ValueError with a reason if it is not valid."""
+    if not isinstance(cmd, dict):
+        raise ValueError("command is not an object")
+    name = cmd.get("cmd")
+    if name == "focus":
+        if not _is_prim_path(cmd.get("path")):
+            raise ValueError(f"focus: bad path {cmd.get('path')!r}")
+        return {"cmd": "focus", "path": cmd["path"]}
+    if name == "select":
+        path = cmd.get("path")
+        if path is not None and not _is_prim_path(path):
+            raise ValueError(f"select: bad path {path!r}")
+        return {"cmd": "select", "path": path}
+    if name == "camera":
+        if cmd.get("name") not in CAMERA_NAMES:
+            raise ValueError(f"camera: unknown camera {cmd.get('name')!r}")
+        return {"cmd": "camera", "name": cmd["name"]}
+    if name == "reset_cameras":
+        return {"cmd": "reset_cameras"}
+    if name == "layer":
+        if cmd.get("layer") not in LAYERS or not isinstance(cmd.get("on"), bool):
+            raise ValueError(f"layer: bad layer / on {cmd.get('layer')!r} {cmd.get('on')!r}")
+        return {"cmd": "layer", "layer": cmd["layer"], "on": cmd["on"]}
+    if name == "glow":
+        v = cmd.get("value")
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+            raise ValueError(f"glow: bad value {v!r}")
+        return {"cmd": "glow", "value": max(GLOW_RANGE[0], min(GLOW_RANGE[1], float(v)))}
+    raise ValueError(f"unknown command {name!r}")
+
+
+def parse_incoming(payload):
+    """Message bus payload of RECEIVE_EVENT -> (event_type, payload dict) or (None, None).
+    Accepts {"event_type", "payload"} (payload may be JSON text) or the same wrapped as JSON text in
+    "message" / "data"."""
+    if not isinstance(payload, dict):
+        return None, None
+    msg = payload
+    if "event_type" not in msg:
+        for key in ("message", "data"):
+            raw = payload.get(key)
+            if isinstance(raw, str):
+                try:
+                    msg = json.loads(raw)
+                except ValueError:
+                    return None, None
+                break
+            if isinstance(raw, dict):
+                msg = raw
+                break
+    if not isinstance(msg, dict) or not isinstance(msg.get("event_type"), str):
+        return None, None
+    body = msg.get("payload")
+    if isinstance(body, str):
+        try:
+            body = json.loads(body)
+        except ValueError:
+            return None, None
+    return msg["event_type"], body if isinstance(body, dict) else {}
+
+
+def wrap(envelope_text):
+    """Envelope JSON text -> the custom message text @nvidia/ov-web-rtc 6.x routes to onCustomEvent."""
+    return json.dumps({"messageType": "json", "messageRecipient": "kit", "data": envelope_text}, separators=(",", ":"))
+
+
+def unwrap(message_text):
+    """Inverse of wrap() (tests / debugging): message text -> envelope dict."""
+    return json.loads(json.loads(message_text)["data"])
+
+
+def encode(event_type, payload):
+    """Envelope -> list of wrapped message texts to send (one, or several parts for large payloads). Parts use
+    the multi-part format of @nvidia/ov-web-rtc 6.x: {event_type, id, part, numParts, payload: <text chunk>}."""
+    msg = wrap(json.dumps({"event_type": event_type, "payload": payload}, separators=(",", ":")))
+    if len(msg.encode("utf-8")) <= MAX_MESSAGE_CHARS:
+        return [msg]
+    body = json.dumps(payload, separators=(",", ":"))
+    mid = str(uuid.uuid4())
+    chunks = [body[k:k + PART_CHARS] for k in range(0, len(body), PART_CHARS)]
+    return [wrap(json.dumps({"event_type": event_type, "id": mid, "part": k + 1, "numParts": len(chunks), "payload": c},
+                            separators=(",", ":"))) for k, c in enumerate(chunks)]
+
+
+class _PanelRef:
+    """What dt_info_panels._live_values reads from a panel."""
+    __slots__ = ("path", "entry")
+
+    def __init__(self, path, entry):
+        self.path, self.entry = path, entry
+
+
+# ------------------------------------------------------------------ Kit side
+class TwinBridge:
+    def __init__(self, data_file):
+        self._data_file = data_file
+        self._objects = {}
+        self._data_mtime = None
+        self._last_data_check = 0.0
+        self._subs = []
+        self._update_sub = None
+        self._stage_sub = None
+        self._last_state = 0.0
+        self._selection = "unset"     # last sent resolved selection path
+        self._send_now = False
+        self._send_sel = False
+        self._clients = 0
+        self._sent = 0
+        self._received = 0
+        self._running = False
+
+    # ---------------------------------------------------------------- lifecycle
+    def start(self):
+        import carb.events
+        import omni.kit.app
+        import omni.usd
+
+        bus = omni.kit.app.get_app().get_message_bus_event_stream()
+        self._bus = bus
+        self._send_type = carb.events.type_from_string(SEND_EVENT)
+        for name, fn in ((RECEIVE_EVENT, self._on_receive), (CLIENT_CONNECTED, self._on_client),
+                         (CLIENT_DISCONNECTED, self._on_client)):
+            self._subs.append(bus.create_subscription_to_pop_by_type(
+                carb.events.type_from_string(name), fn, name=f"twin_bridge.{name}"))
+        self._connected_type = carb.events.type_from_string(CLIENT_CONNECTED)
+        self._stage_sub = omni.usd.get_context().get_stage_event_stream().create_subscription_to_pop(
+            self._on_stage_event, name="twin_bridge.stage")
+        self._update_sub = _subscribe_update(self._on_update)
+        self._load_data(force=True)
+        self._running = True
+        _log(f"started - livestream custom messages ({EV_STATE} every {STATE_PERIOD_S:.0f} s, {EV_SELECTION}, "
+             f"{EV_COMMAND})")
+
+    def stop(self):
+        self._running = False
+        _release(self._update_sub)
+        self._update_sub = None
+        self._subs = []
+        self._stage_sub = None
+        _log(f"stopped ({self._sent} messages sent, {self._received} received)")
+
+    # ---------------------------------------------------------------- data file (same as the panels)
+    def _load_data(self, force=False):
+        now = time.monotonic()
+        if not force and now - self._last_data_check < 2.0:
+            return
+        self._last_data_check = now
+        try:
+            mtime = os.path.getmtime(self._data_file)
+            if mtime == self._data_mtime:
+                return
+            with open(self._data_file, "r", encoding="utf-8") as f:
+                data = json.load(f)
+            objects = data.get("objects", {}) if isinstance(data, dict) else {}
+            self._objects = {p: e for p, e in objects.items()
+                             if isinstance(e, dict) and e.get("type") in FIXTURE_TYPES}
+            self._data_mtime = mtime
+        except Exception as exc:
+            if self._data_mtime != "error":
+                _log(f"could not read {self._data_file}: {exc}")
+            self._data_mtime = "error"
+
+    # ---------------------------------------------------------------- sending
+    def _send(self, event_type, payload):
+        for text in encode(event_type, payload):
+            self._bus.push(self._send_type, payload={"message": text})
+            self._sent += 1
+
+    def _on_update(self, *_):
+        if not self._running or self._clients <= 0:    # nobody watching: nothing to send (sends would fail)
+            return
+        now = time.monotonic()
+        if not self._send_now and now - self._last_state < STATE_PERIOD_S:
+            return
+        from . import perf_monitor
+
+        t0 = time.perf_counter()
+        try:
+            self._last_state = now
+            self._send_now = False
+            if self._send_sel:
+                self._send_sel = False
+                self._send_selection(force=True)
+            self._load_data()
+            self._send(EV_STATE, self._state())
+        except Exception as exc:
+            _log(f"ERROR state update failed: {exc}")
+        perf_monitor.record("bridge", time.perf_counter() - t0)
+
+    def _state(self):
+        from . import dt_heatmap, dt_info_panels, perf_monitor, store_sim
+
+        hm = _instance(dt_heatmap)
+        sim = hm.sim if hm is not None else None
+        last = getattr(perf_monitor, "_last", {}) or {}
+        perf = {"render_fps": last.get("render_fps"), "longest_stall_ms": last.get("max_gap_ms"),
+                "profile": last.get("profile") or getattr(perf_monitor, "_profile", "default")}
+        return build_state(
+            sim, hm.lay.checkouts if sim is not None and hm.lay is not None else [], self._objects,
+            hm._show if hm is not None else {}, hm._mode if hm is not None else "usd",
+            hm._glow if hm is not None else 0.0,
+            hm._rig.current if hm is not None else None, hm._rig.busy if hm is not None else False,
+            perf, self._fixtures(_instance(dt_info_panels)), zone_titles=store_sim.ZONE_TITLES)
+
+    def _fixtures(self, panels):
+        """Live values of every fixture in dt_data.json - the same drifting numbers as the info panels show."""
+        out = {}
+        if panels is not None:
+            t = time.monotonic() - panels._t0
+            registry = panels._registry
+            for path, entry in self._objects.items():
+                try:
+                    values = panels._live_values(_PanelRef(path, registry.get(path, entry)), t)
+                except Exception:
+                    values = static_live(entry)
+                out[path] = fixture_live(entry["type"], values)
+        else:
+            for path, entry in self._objects.items():
+                out[path] = fixture_live(entry["type"], static_live(entry))
+        return out
+
+    # ---------------------------------------------------------------- selection
+    def _registry(self):
+        from . import dt_info_panels
+
+        panels = _instance(dt_info_panels)
+        reg = dict(self._objects)
+        if panels is not None:
+            reg.update(panels._registry)     # also USD lights picked up by the panels
+        return reg
+
+    def _on_stage_event(self, event):
+        import omni.usd
+
+        if event.type == int(omni.usd.StageEventType.SELECTION_CHANGED):
+            self._send_selection()
+        elif event.type == int(omni.usd.StageEventType.CLOSED):
+            self._selection = "unset"
+
+    def _send_selection(self, force=False):
+        import omni.usd
+
+        try:
+            raw = omni.usd.get_context().get_selection().get_selected_prim_paths()
+            reg = self._registry()
+            path = None
+            for p in raw:
+                path = resolve_fixture(p, reg)
+                if path:
+                    break
+            if force or path != self._selection:
+                changed = path != self._selection
+                self._selection = path
+                payload = selection_payload(path, reg)
+                if self._clients > 0:
+                    self._send(EV_SELECTION, payload)
+                if changed:
+                    _log(f"{EV_SELECTION} {payload}")
+        except Exception as exc:
+            _log(f"ERROR selection update failed: {exc}")
+
+    # ---------------------------------------------------------------- receiving
+    def _on_client(self, event):
+        if event.type == self._connected_type:
+            self._clients += 1
+            self._send_now = self._send_sel = True   # fresh state + selection for the new viewer
+            _log("stream client connected")
+        else:
+            self._clients = max(0, self._clients - 1)
+            _log("stream client disconnected")
+
+    def _on_receive(self, event):
+        try:
+            payload = event.payload.get_dict() if hasattr(event.payload, "get_dict") else dict(event.payload)
+        except Exception:
+            payload = None
+        event_type, body = parse_incoming(payload)
+        self._clients = max(self._clients, 1)   # a message proves a viewer (e.g. connected before a reload)
+        if event_type != EV_COMMAND:
+            if event_type is None:
+                _log(f"ignored unreadable message: {str(payload)[:200]}")
+            return    # other app messages (not ours)
+        self._received += 1
+        try:
+            cmd = validate_command(body)
+        except ValueError as exc:
+            _log(f"ignored {EV_COMMAND}: {exc}")
+            return
+        _log(f"{EV_COMMAND} {cmd}")
+        try:
+            self._execute(cmd)
+        except Exception as exc:
+            _log(f"ERROR {EV_COMMAND} {cmd} failed: {exc}")
+
+    def _execute(self, cmd):
+        from . import dt_heatmap
+
+        hm = _instance(dt_heatmap)
+        name = cmd["cmd"]
+        if name == "select":
+            self._select(cmd["path"])
+            self._send_now = self._send_sel = True   # always answer with a dtSelection (also when unchanged)
+            return
+        if name == "focus":
+            self._focus(hm, cmd["path"])
+            return
+        if hm is None:
+            _log(f"ignored {name}: the heatmap / Store Insights is not running")
+            return
+        if name == "camera":
+            hm._on_camera(cmd["name"])
+        elif name == "reset_cameras":
+            hm._reset_cameras()
+        elif name == "layer":
+            hm.set_layer(LAYERS[cmd["layer"]], cmd["on"])
+        elif name == "glow":
+            hm.set_glow(cmd["value"])
+        self._send_now = True          # dashboard sees the result right away
+
+    def _select(self, path):
+        import omni.usd
+
+        ctx = omni.usd.get_context()
+        if path is None:
+            ctx.get_selection().clear_selected_prim_paths()
+            return True
+        stage = ctx.get_stage()
+        prim = stage.GetPrimAtPath(path) if stage is not None else None
+        if not prim or not prim.IsValid():
+            _log(f"ignored select: {path} is not in the stage")
+            return False
+        ctx.get_selection().set_selected_prim_paths([path], True)
+        return True
+
+    def _focus(self, hm, path):
+        """Glide the viewport camera to an angled view framing the object, then select it."""
+        import omni.usd
+        from pxr import Usd, UsdGeom
+
+        from . import camera_rig
+
+        stage = omni.usd.get_context().get_stage()
+        prim = stage.GetPrimAtPath(path) if stage is not None else None
+        if not prim or not prim.IsValid():
+            _log(f"ignored focus: {path} is not in the stage")
+            return
+        cache = UsdGeom.BBoxCache(Usd.TimeCode.Default(), [UsdGeom.Tokens.default_, UsdGeom.Tokens.render])
+        rng = cache.ComputeWorldBound(prim).ComputeAlignedRange()
+        if rng.IsEmpty():
+            _log(f"ignored focus: {path} has no bounding box")
+            return
+        if hm is None:
+            _log("focus: heatmap / camera rig not running - only selecting")
+        else:
+            vp = hm._viewport_api()
+            aspect = 16.0 / 9.0
+            eye = None
+            try:
+                w, h = vp.resolution
+                aspect = w / h if w and h else aspect
+                view = hm._read_pose(stage, vp.camera_path)
+                eye = view.position if view is not None else None
+            except Exception:
+                pass
+            units_per_m = 1.0 / (UsdGeom.GetStageMetersPerUnit(stage) or 0.01)
+            pose = camera_rig.focus_pose(rng.GetMin(), rng.GetMax(), eye, aspect, UsdGeom.GetStageUpAxis(stage),
+                                         min_distance=2.5 * units_per_m, visible_x=_visible_x(hm))
+            if not hm.glide_to_pose(pose):
+                _log(f"focus: camera glide to {path} not started")
+        self._select(path)
+        self._send_now = True
+
+
+# ------------------------------------------------------------------ helpers (Kit)
+def _log(msg):
+    import carb
+
+    if msg.startswith("ERROR "):
+        carb.log_error(f"[twin_bridge] {msg[6:]}")
+    else:
+        carb.log_warn(f"[twin_bridge] {msg}")
+
+
+def _visible_x(hm):
+    """Part of the viewport width not covered by Store Insights floating over the stream (stream layout)."""
+    try:
+        import omni.ui as ui
+
+        from . import dt_heatmap
+
+        w = hm._window
+        width = float(ui.Workspace.get_main_window_width())
+        if not dt_heatmap._stream_layout or w is None or not w.visible or w.docked or width <= 0:
+            return (0.0, 1.0)
+        left = float(w.position_x) / width
+        return (0.0, left) if left > 0.5 else (0.0, 1.0)
+    except Exception:
+        return (0.0, 1.0)
+
+
+def _instance(module):
+    import builtins
+
+    inst = getattr(builtins, module._GLOBAL_HANDLE, None)
+    return inst if inst is not None and getattr(inst, "_running", False) else None
+
+
+def _subscribe_update(fn):
+    import omni.kit.app
+
+    try:
+        import carb.eventdispatcher
+
+        return carb.eventdispatcher.get_eventdispatcher().observe_event(
+            observer_name="twin_bridge.update", event_name=omni.kit.app.GLOBAL_EVENT_UPDATE, on_event=fn)
+    except Exception:
+        return omni.kit.app.get_app().get_update_event_stream().create_subscription_to_pop(fn, name="twin_bridge.update")
+
+
+def _release(sub):
+    for name in ("unsubscribe", "reset"):
+        m = getattr(sub, name, None)
+        if callable(m):
+            try:
+                m()
+            except Exception:
+                pass
+            return
+
+
+_bridge = None
+
+
+def start(data_file):
+    global _bridge
+    stop()
+    _bridge = TwinBridge(data_file)
+    _bridge.start()
+    return _bridge
+
+
+def stop():
+    global _bridge
+    if _bridge is not None:
+        try:
+            _bridge.stop()
+        finally:
+            _bridge = None
