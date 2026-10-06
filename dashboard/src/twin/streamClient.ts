@@ -13,9 +13,9 @@
  *   twin.send({ cmd: 'focus', path: '/Root/SM_Shelf_1A' });
  *   twin.disconnect();
  *
- * Note for React: ov-web-rtc moves the <video> into a <div> it creates (inside the video's parent). Give the
- * <video> its own wrapper element (e.g. <div className="twin-video"><video/></div>) whose children React does
- * not otherwise render. disconnect() puts the video back where it was.
+ * Note for React: ov-web-rtc moves the <video> into a <div> it creates inside the video's parent. This client
+ * keeps that div at the video's place among its siblings and disconnect() puts the video back, so siblings
+ * rendered by React (overlays) keep working; the element React mounts / unmounts should be the video's parent.
  */
 import {
   AppStreamer,
@@ -40,7 +40,9 @@ export interface StreamClientOptions {
   width?: number;
   height?: number;
   fps?: number;
-  /** Reconnect attempts of the WebRTC library before giving up (default 2 -> a missing twin is reported quickly). */
+  /** Retries of the WebRTC library before giving up (default 1). Each attempt on a stream that another viewer
+   * holds waits ~30 s inside the library, so "busy" is reported after ~(1 + maxReconnects) x 30 s; a twin that
+   * is not running is reported after ~2 s per attempt. */
   maxReconnects?: number;
   /** ov-web-rtc log level (default WARN). */
   logLevel?: LogLevel;
@@ -93,7 +95,8 @@ function text(info: unknown): string {
 export function classifyStartError(info: unknown, server: string): { status: TwinStatus; detail: string } {
   const t = text(info);
   const low = t.toLowerCase();
-  if (/(busy|in use|already|another (client|session|user)|max(imum)? (number of )?(clients|sessions|connections)|session limit|0xc0f22219|rejected)/.test(low)) {
+  // Isaac Sim 5.0 serves one viewer: a second one gets no WebRTC offer ("No offer is received from remote.")
+  if (/(no offer|busy|in use|already|another (client|session|user)|max(imum)? (number of )?(clients|sessions|connections)|session limit|rejected)/.test(low)) {
     return {
       status: 'busy',
       detail: 'The digital twin is already being watched in another browser window. Close it there and reload this page.',
@@ -131,7 +134,7 @@ class StreamClient implements TwinClient {
       width: options.width ?? 1280,
       height: options.height ?? 720,
       fps: options.fps ?? 30,
-      maxReconnects: options.maxReconnects ?? 2,
+      maxReconnects: options.maxReconnects ?? 1,
       logLevel: options.logLevel ?? LogLevel.WARN,
     };
   }
@@ -198,12 +201,16 @@ class StreamClient implements TwinClient {
       maxReconnects: this.opts.maxReconnects,
       onStart: (ev: StreamEvent) => {
         if (this.streamer !== streamer) return;
+        this.keepVideoInPlace();
         if (ev.status === EventStatus.SUCCESS) {
           this.connected = true;
           this.setStatus('connected');
           this.armNoStateWarning();
         } else if (ev.status === EventStatus.ERROR || ev.status === EventStatus.CANCELED) {
           fail(ev.info);
+        } else if (ev.status === EventStatus.WARNING && !this.connected && !failed) {
+          // a retry (twin not up yet, or busy with another viewer: that takes ~30 s per attempt)
+          this.setStatus('connecting', `Still trying to reach the digital twin at ${this.opts.server} (${text(ev.info)})`);
         }
       },
       onStop: (ev: StreamEvent) => this.onEnded(streamer, ev),
@@ -213,6 +220,7 @@ class StreamClient implements TwinClient {
     const props: StreamProps = { streamSource: StreamType.DIRECT, logLevel: this.opts.logLevel, streamConfig: config };
     try {
       const result = await streamer.connect(props);
+      this.keepVideoInPlace();
       if (result.status === EventStatus.ERROR || result.status === EventStatus.CANCELED) fail(result.info);
     } catch (err) {
       fail(err);
@@ -252,6 +260,23 @@ class StreamClient implements TwinClient {
     video.muted = true;
     video.playsInline = true;
     video.autoplay = true;
+  }
+
+  /** ov-web-rtc appends its wrapper div at the END of the video's parent: put it where the video was, so the
+   * overlays the page draws after the video (connecting / error messages) stay on top of it. */
+  private keepVideoInPlace(): void {
+    const video = this.video;
+    const home = this.videoHome;
+    const wrapper = video?.parentNode;
+    if (!video || !home || !wrapper || wrapper === home.parent || wrapper.parentNode !== home.parent) return;
+    const next = home.next && home.next.parentNode === home.parent ? home.next : null;
+    if (next && next !== wrapper && wrapper.nextSibling !== next) {
+      try {
+        home.parent.insertBefore(wrapper, next);
+      } catch {
+        /* leave it where the library put it */
+      }
+    }
   }
 
   private restoreVideo(): void {
