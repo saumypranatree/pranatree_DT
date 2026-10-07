@@ -70,7 +70,8 @@ export interface TwinState {
   products: ProductStat[];         // best sellers, most units first
   fixtures: Record<string, FixtureLive>;   // keyed by prim path
   camera: { current: string | null; moving: boolean };
-  layers: { heatmap: boolean; customers: boolean; aisles: boolean; in_scene: boolean; glow: number };
+  /** roof: the store's glass ceiling shown (missing from extensions before 1.14). */
+  layers: { heatmap: boolean; customers: boolean; aisles: boolean; in_scene: boolean; glow: number; roof?: boolean };
   perf: { render_fps: number | null; longest_stall_ms: number | null; profile: string };
   /** Daylight + shadows (twin_bridge >= 1.13; missing from older extensions). */
   lighting?: TwinLighting;
@@ -102,7 +103,7 @@ export type TwinCommand =
   | { cmd: 'select'; path: string | null }         // select (pins its info panel) / clear selection
   | { cmd: 'camera'; name: 'Camera 1' | 'Camera 2' }
   | { cmd: 'reset_cameras' }
-  | { cmd: 'layer'; layer: 'heatmap' | 'customers' | 'aisles'; on: boolean }
+  | { cmd: 'layer'; layer: 'heatmap' | 'customers' | 'aisles' | 'roof'; on: boolean }
   | { cmd: 'glow'; value: number }
   // sun / shadows; every field optional - only the given ones change
   | { cmd: 'light'; sun?: boolean; intensity?: number; elevation_deg?: number; azimuth_deg?: number; shadows?: boolean };

@@ -8,11 +8,12 @@ interface Props {
   send: (cmd: TwinCommand) => void;
 }
 
-type LayerName = 'heatmap' | 'customers' | 'aisles';
+type LayerName = 'heatmap' | 'customers' | 'aisles' | 'roof';
 const LAYERS: { key: LayerName; label: string; title: string }[] = [
   { key: 'heatmap', label: 'Heatmap', title: 'Footfall heatmap on the floor' },
   { key: 'customers', label: 'Shoppers', title: 'Simulated customers' },
   { key: 'aisles', label: 'Aisles', title: 'Most visited aisles (#1 / #2 / #3 badges)' },
+  { key: 'roof', label: 'Roof', title: 'Glass ceiling of the store (off = look inside; Cam 2 switches it off)' },
 ];
 
 /** Compact bar over the live twin: cameras, layer toggles, glow (popover). Clicks are sent as twin commands. */
@@ -26,7 +27,7 @@ export function TwinToolbar({ state, send }: Props) {
   const glowTimer = useRef<number | null>(null);
   const glowRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => { setLocal({}); }, [layers?.heatmap, layers?.customers, layers?.aisles]);
+  useEffect(() => { setLocal({}); }, [layers?.heatmap, layers?.customers, layers?.aisles, layers?.roof]);
   useEffect(() => { if (glowTimer.current == null) setGlow(null); }, [layers?.glow]);
   useEffect(() => {
     if (!glowOpen) return;
@@ -66,7 +67,14 @@ export function TwinToolbar({ state, send }: Props) {
             key={name}
             type="button"
             className={`tb-btn ${cam?.current === name ? 'active' : ''}`}
-            onClick={() => send({ cmd: 'camera', name })}
+            onClick={() => {
+              // top-down view: the glass ceiling would hide the store, so the roof goes off
+              if (name === 'Camera 2' && layers?.roof) {
+                setLocal((l) => ({ ...l, roof: false }));
+                send({ cmd: 'layer', layer: 'roof', on: false });
+              }
+              send({ cmd: 'camera', name });
+            }}
             disabled={disabled}
             title={`Glide to ${name}`}
           >
@@ -80,7 +88,7 @@ export function TwinToolbar({ state, send }: Props) {
       </div>
       <span className="tb-sep" />
       <div className="tb-group">
-        {LAYERS.map(({ key, label, title }) => {
+        {LAYERS.filter(({ key }) => key !== 'roof' || layers?.roof !== undefined || !state).map(({ key, label, title }) => {
           const on = local[key] ?? layers?.[key] ?? false;
           return (
             <button

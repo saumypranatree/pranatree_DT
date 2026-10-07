@@ -57,8 +57,8 @@ def ceiling_glass_subsets(stage, building_path, min_height_m=4.0):
     out = []
     for subset in UsdGeom.Subset.GetAllGeomSubsets(UsdGeom.Imageable(prim)):
         mat = UsdShade.MaterialBindingAPI(subset.GetPrim()).ComputeBoundMaterial()[0]
-        if not mat or "glass" not in mat.GetPath().name.lower():
-            continue
+        if not mat or ("glass" not in mat.GetPath().name.lower() and str(mat.GetPath()) != INVISIBLE_MATERIAL):
+            continue   # glass, or glass we already made invisible
         faces = subset.GetIndicesAttr().Get() or []
         low = min((heights[indices[offsets[f] + k]] for f in faces for k in range(counts[f])), default=None)
         if low is not None and low - floor >= min_height_m * units_per_m:
@@ -90,6 +90,50 @@ def hide_ceiling_glass(stage, building_path, min_height_m=4.0):
         for s in subsets:
             UsdShade.MaterialBindingAPI.Apply(s).Bind(mat)
     return [str(s.GetPath()) for s in subsets]
+
+
+_CEILING_CACHE = {}   # root layer identifier -> ceiling glass subset paths (finding them reads every point)
+
+
+def _ceiling_paths(stage, building_path):
+    key = (stage.GetRootLayer().identifier, building_path)
+    if key not in _CEILING_CACHE:
+        _CEILING_CACHE[key] = [str(p.GetPath()) for p in ceiling_glass_subsets(stage, building_path)]
+    return _CEILING_CACHE[key]
+
+
+def ceiling_visible(stage, building_path):
+    """True if the ceiling glass is shown (not overridden by the invisible material), None if there is none."""
+    paths = _ceiling_paths(stage, building_path) if stage is not None else []
+    if not paths:
+        return None
+    layer = stage.GetSessionLayer()
+    for path in paths:
+        spec = layer.GetPrimAtPath(path)
+        if spec is None or "material:binding" not in spec.properties:
+            return True
+    return False
+
+
+def set_ceiling_visible(stage, building_path, visible):
+    """Roof toggle: show the ceiling glass as in the model (remove our session-layer override) or hide it again.
+    Returns the paths it changed."""
+    paths = _ceiling_paths(stage, building_path)
+    if not paths:
+        return []
+    if not visible:
+        with _session(stage):
+            mat = _invisible_material(stage)
+            for path in paths:
+                UsdShade.MaterialBindingAPI.Apply(stage.GetPrimAtPath(path)).Bind(mat)
+        return paths
+    layer = stage.GetSessionLayer()
+    with Sdf.ChangeBlock():
+        for path in paths:
+            spec = layer.GetPrimAtPath(path)
+            if spec is not None and "material:binding" in spec.properties:
+                spec.RemoveProperty(spec.properties["material:binding"])
+    return paths
 
 
 def set_sky(stage, path, intensity):

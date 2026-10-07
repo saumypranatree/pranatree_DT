@@ -180,6 +180,15 @@ class LightCommandTest(unittest.TestCase):
         self.assertNotIn("lighting", tb.build_state(None, [], OBJECTS, {}, "usd", 0.0, None, False, {}, {}))
 
 
+class RoofCommandTest(unittest.TestCase):
+    def test_roof_layer(self):
+        self.assertEqual(tb.validate_command({"cmd": "layer", "layer": "roof", "on": True}),
+                         {"cmd": "layer", "layer": "roof", "on": True})
+        st = tb.build_state(None, [], OBJECTS, {}, "usd", 0.0, None, False, {}, {}, roof=False)
+        self.assertIs(st["layers"]["roof"], False)
+        self.assertNotIn("roof", tb.build_state(None, [], OBJECTS, {}, "usd", 0.0, None, False, {}, {})["layers"])
+
+
 class EnvelopeTest(unittest.TestCase):
     def test_parse_incoming_forms(self):
         body = {"cmd": "reset_cameras"}

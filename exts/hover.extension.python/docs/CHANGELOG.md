@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.14.0] - 2026-10-07
+### Added
+- Roof toggle: the store's ceiling is one glass sheet (Section2/3 of SM_SMBuilding, no separate roof). Hidden by default
+  (hide_ceiling_glass) so the inside is visible; the dashboard's "Roof" switch shows it as in the model again
+  (`layer` command with layer "roof", TwinState.layers.roof). Pressing Cam 2 (top-down) switches the roof off.
+  scene_look.set_ceiling_visible() / ceiling_visible(); ceiling sections cached per stage.
+
 ## [1.13.0] - 2026-10-06
 ### Added
 - Live lighting control from the dashboard: new dtCommand `light` (sun on/off, intensity 0..20000, elevation 5..90 deg,

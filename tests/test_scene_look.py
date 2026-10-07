@@ -138,6 +138,35 @@ class SceneLookTest(unittest.TestCase):
         self.assertIsNone(scene_look.set_sky(self.stage, "/Root/Nope", 100.0))
 
 
+class RoofToggleTest(unittest.TestCase):
+    """Roof = ceiling glass: hidden by default in the twin, shown again from the dashboard."""
+
+    def setUp(self):
+        scene_look._CEILING_CACHE.clear()     # every in-memory stage is a new store
+        self.stage = small_building()
+        self.b = "/Root/SM_SMBuilding"
+
+    def test_cycle(self):
+        self.assertTrue(scene_look.ceiling_visible(self.stage, self.b))                 # as in the model
+        scene_look.hide_ceiling_glass(self.stage, self.b)
+        self.assertFalse(scene_look.ceiling_visible(self.stage, self.b))
+        self.assertEqual(scene_look.set_ceiling_visible(self.stage, self.b, True), ["/Root/SM_SMBuilding/Section2"])
+        self.assertTrue(scene_look.ceiling_visible(self.stage, self.b))
+        self.assertEqual(bound(self.stage, "/Root/SM_SMBuilding/Section2"), Sdf.Path("/Root/Looks/OmniGlass"))
+        scene_look.set_ceiling_visible(self.stage, self.b, False)                    # found again although hidden
+        self.assertFalse(scene_look.ceiling_visible(self.stage, self.b))
+        self.assertEqual(bound(self.stage, "/Root/SM_SMBuilding/Section1"), Sdf.Path("/Root/Looks/OmniGlass"))  # shop window kept
+
+    def test_root_layer_untouched(self):
+        scene_look.set_ceiling_visible(self.stage, self.b, False)
+        scene_look.set_ceiling_visible(self.stage, self.b, True)
+        spec = self.stage.GetRootLayer().GetPrimAtPath("/Root/SM_SMBuilding/Section2")
+        self.assertEqual(spec.relationships["material:binding"].targetPathList.explicitItems, [Sdf.Path("/Root/Looks/OmniGlass")])
+
+    def test_no_ceiling(self):
+        self.assertIsNone(scene_look.ceiling_visible(self.stage, "/Root/Nope"))
+
+
 class LiveSunTest(unittest.TestCase):
     """update_sun / sun_state: the dashboard's light controls change the session-layer sun only."""
 

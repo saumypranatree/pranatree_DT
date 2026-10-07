@@ -50,6 +50,7 @@ FIXTURE_TYPES = ("shelf", "wall_fridge", "fridge", "meat_fridge", "vending", "li
 GLOW_RANGE = (0.0, 1000.0)     # dt_heatmap.GLOW_MAX
 LIGHT_RANGES = {"intensity": (0.0, 20000.0), "elevation_deg": (5.0, 90.0), "azimuth_deg": (0.0, 360.0)}  # = types.ts
 SHADOWS_SETTING = "/rtx/shadows/enabled"
+BUILDING_PRIM = "/Root/SM_SMBuilding"   # its ceiling glass = the store "roof" (layer 'roof')
 
 # FixtureLive keys -> decimals (None = keep as is)
 LIVE_KEYS = {"stock_percent": 1, "num_products": None, "max_product_pickup": None, "freshness_percent": 1,
@@ -100,7 +101,7 @@ def static_live(entry):
 
 
 def build_state(sim, checkouts, objects, show, mode, glow, camera_current, camera_moving, perf, fixtures,
-                zone_titles=None, lighting=None):
+                zone_titles=None, lighting=None, roof=None):
     """TwinState dict (dashboard/src/twin/types.ts) from the running simulation.
 
     sim: store_sim.ShopSim or None (store not loaded yet -> zeros); checkouts: StoreLayout.checkouts;
@@ -120,6 +121,8 @@ def build_state(sim, checkouts, objects, show, mode, glow, camera_current, camer
         "perf": {"render_fps": _num(perf.get("render_fps"), 1), "longest_stall_ms": _num(perf.get("longest_stall_ms"), 0),
                  "profile": str(perf.get("profile") or "default")},
     }
+    if roof is not None:
+        state["layers"]["roof"] = bool(roof)
     if lighting is not None:
         state["lighting"] = {"sun": bool(lighting.get("sun")), "intensity": _num(lighting.get("intensity"), 0) or 0.0,
                              "elevation_deg": _num(lighting.get("elevation_deg"), 1) or 0.0,
@@ -199,7 +202,7 @@ def validate_command(cmd):
     if name == "reset_cameras":
         return {"cmd": "reset_cameras"}
     if name == "layer":
-        if cmd.get("layer") not in LAYERS or not isinstance(cmd.get("on"), bool):
+        if (cmd.get("layer") not in LAYERS and cmd.get("layer") != "roof") or not isinstance(cmd.get("on"), bool):
             raise ValueError(f"layer: bad layer / on {cmd.get('layer')!r} {cmd.get('on')!r}")
         return {"cmd": "layer", "layer": cmd["layer"], "on": cmd["on"]}
     if name == "glow":
@@ -407,7 +410,7 @@ class TwinBridge:
             hm._glow if hm is not None else 0.0,
             hm._rig.current if hm is not None else None, hm._rig.busy if hm is not None else False,
             perf, self._fixtures(_instance(dt_info_panels)), zone_titles=store_sim.ZONE_TITLES,
-            lighting=self._lighting())
+            lighting=self._lighting(), roof=self._roof())
 
     def _fixtures(self, panels):
         """Live values of every fixture in dt_data.json - the same drifting numbers as the info panels show."""
@@ -515,6 +518,16 @@ class TwinBridge:
             self._light(cmd)
             self._send_now = True
             return
+        if name == "layer" and cmd["layer"] == "roof":
+            import omni.usd
+
+            from . import scene_look
+
+            stage = omni.usd.get_context().get_stage()
+            if stage is not None and not scene_look.set_ceiling_visible(stage, BUILDING_PRIM, cmd["on"]):
+                _log("roof: no ceiling glass found in the stage")
+            self._send_now = True
+            return
         if hm is None:
             _log(f"ignored {name}: the heatmap / Store Insights is not running")
             return
@@ -548,6 +561,16 @@ class TwinBridge:
                 _log("ignored light: no stage open")
                 return
             scene_look.update_sun(stage, **sun_keys)
+
+    def _roof(self):
+        import omni.usd
+
+        from . import scene_look
+
+        try:
+            return scene_look.ceiling_visible(omni.usd.get_context().get_stage(), BUILDING_PRIM)
+        except Exception:
+            return None
 
     def _lighting(self):
         import carb.settings

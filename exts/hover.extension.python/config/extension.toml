@@ -1,5 +1,5 @@
 [package]
-version = "1.13.0"
+version = "1.14.0"
 category = "Simulation"
 title = "hover.extension.python"
 description = "Digital twin info panels: hover or select shelves, refrigerators, vending machine and lights to see their data"

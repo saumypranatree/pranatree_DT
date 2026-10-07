@@ -67,7 +67,7 @@ export class DemoClient implements TwinClient {
   private customers = 30;
   private camera: TwinState['camera'] = { current: 'Camera 1', moving: false };
   private moveTicks = 0;
-  private layers: TwinState['layers'] = { heatmap: true, customers: true, aisles: false, in_scene: true, glow: 400 };
+  private layers: TwinState['layers'] = { heatmap: true, customers: true, aisles: false, in_scene: true, glow: 400, roof: false };
   private lighting: TwinLighting = { sun: true, intensity: 3500, elevation_deg: 40, azimuth_deg: 240, shadows: true };
   private lastState: TwinState | null = null;
   private stopped = false;
