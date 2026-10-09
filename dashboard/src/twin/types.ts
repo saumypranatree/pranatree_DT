@@ -76,8 +76,11 @@ export interface TwinState {
   /** Daylight + shadows (twin_bridge >= 1.13; missing from older extensions). */
   lighting?: TwinLighting;
   /** Store lamps (27 ceiling lamps + light grid) - dimmer, power, lumen (extension >= 1.16).
-   * Total power = sum of fixtures[*].power_w for types other than 'light' + store_lights.power_w (no double counting). */
+   * Total power = sum of fixtures[*].power_w for types other than 'light' + store_lights.power_w
+   * + outdoor_lights.power_w (no double counting). */
   store_lights?: TwinStoreLights;
+  /** Lamps outside the building (parking lot posts, facade) - on/off only, own power line (extension >= 1.16). */
+  outdoor_lights?: TwinOutdoorLights;
   /** Store-wide air readings + running incidents (extension >= 1.15; SIMULATED until real sensors exist). */
   environment?: TwinEnvironment;
 }
@@ -132,6 +135,14 @@ export interface TwinStoreLights {
   history?: { t_s: number[]; lighting_w: number[]; total_w: number[] };
 }
 
+/** Outdoor lamps (outside the building footprint): switched on / off together, same per-lamp placeholders. */
+export interface TwinOutdoorLights {
+  on: boolean;
+  lamps: number;              // lamps outside the building with authored intensity > 0
+  power_w: number;            // on: lamps * rated_w_per_lamp, off: 0
+  lumen: number;
+}
+
 /** Lighting power model: dimmable LED, standby share of the rated power while the dimmer is above 0. */
 export const STORE_LIGHTS = { standbyFraction: 0.05, ratedWPerLamp: 60, lumenPerLamp: 1200 } as const;
 
@@ -151,7 +162,8 @@ export type TwinCommand =
   | { cmd: 'select'; path: string | null }         // select (pins its info panel) / clear selection
   | { cmd: 'camera'; name: CameraName }
   | { cmd: 'save_camera'; name: CameraName }       // store the view on screen as this camera (confirm in the UI)
-  | { cmd: 'store_lights'; level_pct: number }       // dimmer 0..100, clamped
+  | { cmd: 'store_lights'; level_pct: number }       // dimmer 0..100, clamped - indoor lamps + light grid
+  | { cmd: 'outdoor_lights'; on: boolean }           // outdoor lamps on / off
   | { cmd: 'reset_cameras' }
   | { cmd: 'layer'; layer: 'heatmap' | 'customers' | 'aisles' | 'roof'; on: boolean }
   | { cmd: 'glow'; value: number }

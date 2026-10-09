@@ -29,12 +29,16 @@ door `target` - null = random -, `ventilation_failure`, `ac_failure`, or `reset`
 Cameras (extension >= 1.16): `Camera 1`, `Camera 2`, `Camera 3` (parking lot + store). `save_camera` stores the view on
 screen as that camera (data/cameras.json); the dashboard asks for confirmation first.
 
-State field `store_lights` (extension >= 1.16): the 27 USD ceiling lamps + the light grid `/Root/SM_Light02`, driven by
+State field `store_lights` (extension >= 1.16): the INDOOR USD lamps (inside the building footprint, authored intensity
+> 0) + the light grid `/Root/SM_Light02`, driven by
 one dimmer (`store_lights` command, 0-100 %, remembered across restarts). Power = lamps x 60 W x (0.05 + 0.95 x level)
 while level > 0, else 0 (placeholders: 60 W and 1200 lm per lamp, `STORE_LIGHTS` in types.ts). The light-grid fixture's
 `power_w` in `fixtures` follows the dimmer too (for its own card). Rule against double counting:
-**Total power = sum of `fixtures[*].power_w` for every fixture whose type is NOT `light` + `store_lights.power_w`**
-(store_lights.power_w already includes the light grid).
+**Total power = sum of `fixtures[*].power_w` for every fixture whose type is NOT `light` + `store_lights.power_w`
++ `outdoor_lights.power_w`**
+(store_lights.power_w already includes the light grid). State field `outdoor_lights`: lamps outside the building
+(parking lot posts, facade), on/off via the `outdoor_lights` command, own power line. Lamps whose authored intensity is 0
+are not counted anywhere.
 
 State field `environment` (extension >= 1.15, SIMULATED until real sensors exist - `dt_environment.py` / `store_env.py`):
 store air `air_temp_c`, `humidity_pct`, `co2_ppm` (one store sensor; CO2 follows the people in the store), `people`,
