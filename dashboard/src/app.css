@@ -628,6 +628,7 @@ button:focus-visible, input:focus-visible, video:focus-visible, a:focus-visible 
 /* ------------------------------------------------------------------ icon catalog (#/icons, not in the menu) */
 .workspace.page-icons { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'content'; }
 .page-icons .twin-panel { display: none; }
+.icons-page .page-scroll { overflow-x: auto; }   /* fixed-width rows: scroll inside the panel, never the whole page */
 .ic-head, .ic-row { display: grid; grid-template-columns: 250px 760px minmax(150px, 1fr); gap: 12px; align-items: center; }
 .ic-blocks { display: flex; flex-direction: column; gap: 4px; }
 .ic-head { font-size: var(--fs-xs); color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; padding: 0 0 4px; }
