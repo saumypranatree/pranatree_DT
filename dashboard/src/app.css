@@ -557,7 +557,7 @@ body:has(.tb-popover, .alerts-pop) .toasts { right: auto; left: calc(var(--sideb
 /* incident menu (TwinToolbar) */
 .tb-incident-on { color: var(--crit); }
 .tb-incident-on .icon { animation: blink 1.2s infinite; }
-.incident-pop { width: 300px; }
+.incident-pop { width: 300px; overflow-y: auto; scrollbar-width: thin; }
 .incident-head { display: flex; align-items: center; gap: 6px; font-family: var(--font-head); font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em; color: var(--accent); }
 .incident-tag, .sim-tag {
   font-family: var(--font-body); font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;

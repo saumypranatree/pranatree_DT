@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { TwinCommand, TwinSelection, TwinState } from '../twin/types';
 import { INCIDENT_ICON, INCIDENTS } from '../lib/environment';
 import { prettyName } from '../lib/names';
@@ -17,7 +17,15 @@ const FRIDGE_TYPES = ['wall_fridge', 'fridge', 'meat_fridge', 'vending'];
 export function IncidentMenu({ state, selection, send }: Props) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
   const env = state?.environment;
+
+  // the popover opens upwards: never taller than the room above the toolbar (it grows with running incidents and
+  // was clipped at the top of the window); the rest scrolls inside it. Runs after every render while open.
+  useLayoutEffect(() => {
+    if (!open || !ref.current || !popRef.current) return;
+    popRef.current.style.maxHeight = `${Math.max(220, ref.current.getBoundingClientRect().top - 18)}px`;
+  });
 
   useEffect(() => {
     if (!open) return;
@@ -46,7 +54,7 @@ export function IncidentMenu({ state, selection, send }: Props) {
         <span className="tb-glow-val">{running.length ? `${running.length} running` : 'Incident'}</span>
       </button>
       {open && (
-        <div className="tb-popover incident-pop" role="dialog" aria-label="Simulate incident">
+        <div ref={popRef} className="tb-popover incident-pop" role="dialog" aria-label="Simulate incident">
           <div className="incident-head"><Icon name="incident" size={16} />Simulate incident <span className="incident-tag">demo</span></div>
           <div className="incident-note">
             {fridge ? <>Fridge incidents use <b>{prettyName(fridge)}</b> (selected)</> : 'Fridge incidents pick a random fridge - select one in the twin to choose'}
