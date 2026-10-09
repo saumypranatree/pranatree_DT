@@ -348,7 +348,7 @@
     },
     "/Root/SM_WallRefrigerator_Door4": {
       "type": "wall_fridge",
-      "door_status": "OPEN",
+      "door_status": "CLOSED",
       "temperature_c": 2.8,
       "power_w": 242,
       "cabinet": "/Root/SM_WallRefrigerator"

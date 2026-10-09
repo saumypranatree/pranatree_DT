@@ -75,7 +75,34 @@ export interface TwinState {
   perf: { render_fps: number | null; longest_stall_ms: number | null; profile: string };
   /** Daylight + shadows (twin_bridge >= 1.13; missing from older extensions). */
   lighting?: TwinLighting;
+  /** Store-wide air readings + running incidents (extension >= 1.15; SIMULATED until real sensors exist). */
+  environment?: TwinEnvironment;
 }
+
+export type IncidentKind = 'fridge_failure' | 'door_open' | 'ventilation_failure' | 'ac_failure';
+
+/** A running simulated incident (demo). target = fixture prim path for fridge incidents, else null. */
+export interface TwinIncident { kind: IncidentKind; label: string; target: string | null; since_s: number; }
+
+/** Store air (one sensor for the whole sales floor). CO2 follows the number of people in the store. */
+export interface TwinEnvironment {
+  simulated: boolean;
+  air_temp_c: number;
+  humidity_pct: number;
+  co2_ppm: number;
+  people: number;                 // customers + staff used for the CO2 / heat model
+  incidents: TwinIncident[];
+  /** Last 30 minutes, oldest first - only in the first state after the dashboard connects. */
+  history?: {
+    step_s: number;
+    age_s: number[];              // seconds before this state
+    air_temp_c: number[];
+    humidity_pct: number[];
+    co2_ppm: number[];
+  };
+}
+
+export type EnvKey = 'air_temp_c' | 'humidity_pct' | 'co2_ppm';
 
 /** Sun (session-layer distant light) and renderer shadows. Direction: elevation above the horizon, azimuth =
  * compass direction OF the sun, clockwise from the store's north (+Y): 90 = east, 180 = south (entrance), 270 = west. */
@@ -106,16 +133,24 @@ export type TwinCommand =
   | { cmd: 'layer'; layer: 'heatmap' | 'customers' | 'aisles' | 'roof'; on: boolean }
   | { cmd: 'glow'; value: number }
   // sun / shadows; every field optional - only the given ones change
-  | { cmd: 'light'; sun?: boolean; intensity?: number; elevation_deg?: number; azimuth_deg?: number; shadows?: boolean };
+  | { cmd: 'light'; sun?: boolean; intensity?: number; elevation_deg?: number; azimuth_deg?: number; shadows?: boolean }
+  // simulated incident for demos; target = fridge / door path (null = selected-free: the twin picks one at random)
+  | { cmd: 'incident'; kind: IncidentKind | 'reset'; target?: string | null };
 
 export type TwinStatus = 'connecting' | 'connected' | 'busy' | 'offline' | 'error';
 
 /** Alert thresholds (dashboard computes alerts from TwinState.fixtures / checkouts). */
 export const ALERTS = {
   lowStockPercent: 30,                              // shelf / produce stock_percent below this
-  tempRangeC: {                                     // same ranges as the twin's info panels
-    wall_fridge: [2, 5], fridge: [2, 5], meat_fridge: [-2, 2], vending: [4, 8],
+  tempRangeC: {                                     // same ranges as the twin (store_env.TEMP_RANGE)
+    wall_fridge: [2, 5], fridge: [2, 5], meat_fridge: [-2, 2], vending: [4, 8], bakery: [18, 24],
   } as Record<string, [number, number]>,
+  /** Store air (store_env.ENV_LIMITS): outside `warning` -> warning, outside `critical` -> critical; null = no limit. */
+  env: {
+    air_temp_c: { warning: [18, 26], critical: [16, 28] },
+    humidity_pct: { warning: [30, 60], critical: [20, 70] },
+    co2_ppm: { warning: [null, 1000], critical: [null, 1500] },
+  } as Record<EnvKey, Record<'warning' | 'critical', [number | null, number | null]>>,
   doorOpen: 'OPEN',
   longQueue: 4,                                     // customers waiting at one checkout
 } as const;

@@ -102,7 +102,13 @@ code { font-family: ui-monospace, Menlo, monospace; color: var(--accent); }
 .nav-label { white-space: nowrap; }
 
 /* ------------------------------------------------------------------ overview KPI cards */
-.kpi-row { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: var(--gap); }
+.kpi-row { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: var(--gap); }
+.kpi-climate { grid-column: span 2; }
+.climate-vals { display: flex; gap: 16px; width: 100%; }
+.climate-val { display: flex; flex-direction: column; min-width: 0; }
+.climate-val .kpi-value { color: var(--text); }
+.climate-val.tone-text-warn .kpi-value { color: var(--warn); }
+.climate-val.tone-text-crit .kpi-value { color: var(--crit); }
 .kpi-wrap { position: relative; min-width: 0; display: flex; }
 .kpi {
   display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; min-width: 0; text-align: left;
@@ -511,3 +517,99 @@ button:focus-visible, input:focus-visible, video:focus-visible, a:focus-visible 
 .light-pop input[type="range"]:disabled { opacity: 0.4; }
 .light-hint { margin-left: 6px; color: var(--text-muted); font-size: var(--fs-xs); }
 .light-compass { display: flex; justify-content: space-between; color: var(--text-muted); font-size: var(--fs-xs); margin-top: -2px; }
+
+/* ------------------------------------------------------------------ alert toasts (new temperature / door / store air alerts) */
+.toasts {
+  position: fixed; top: calc(var(--header-h) + 10px); right: 14px; z-index: 60; width: min(380px, calc(100vw - 28px));
+  display: flex; flex-direction: column; gap: 8px; pointer-events: none;
+}
+.toast {
+  pointer-events: auto; display: flex; gap: 10px; align-items: flex-start; padding: 10px 10px 10px 12px;
+  background: var(--surface-1); border: 1px solid; border-left-width: 5px; border-radius: var(--radius);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.7); animation: toast-in 0.25s ease-out;
+}
+.toast-critical { border-color: var(--crit); }
+.toast-critical .toast-icon, .toast-critical .toast-sev { color: var(--crit); }
+.toast-critical .toast-icon { animation: blink 1s infinite; }
+.toast-warning { border-color: var(--warn); }
+.toast-warning .toast-icon, .toast-warning .toast-sev { color: var(--warn); }
+.toast-body { flex: 1; min-width: 0; }
+.toast-sev { font-size: var(--fs-xs); font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em; }
+.toast-title { font-weight: 600; }
+.toast-detail { font-size: var(--fs-sm); color: var(--text-2); }
+.toast-actions { display: flex; align-items: center; gap: 2px; }
+.toast-show {
+  display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 9px; cursor: pointer; white-space: nowrap;
+  border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--surface-2); font-size: var(--fs-xs); font-weight: 600;
+}
+.toast-show:hover { border-color: var(--accent); color: var(--accent); }
+@keyframes toast-in { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
+.sound-btn { color: var(--text-2); }
+.sound-btn.muted { color: var(--text-muted); }
+
+/* incident menu (TwinToolbar) */
+.tb-incident-on { color: var(--crit); }
+.tb-incident-on .icon { animation: blink 1.2s infinite; }
+.incident-pop { width: 300px; }
+.incident-head { display: flex; align-items: center; gap: 6px; font-family: var(--font-head); font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em; color: var(--accent); }
+.incident-tag, .sim-tag {
+  font-family: var(--font-body); font-size: 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 1px 7px;
+}
+.sim-tag { margin-left: 8px; }
+.incident-note { font-size: var(--fs-xs); color: var(--text-muted); margin: 4px 0 8px; }
+.incident-note b { color: var(--text); }
+.incident-list { display: flex; flex-direction: column; gap: 5px; }
+.incident-btn {
+  display: flex; flex-direction: column; align-items: flex-start; text-align: left; cursor: pointer; padding: 6px 9px;
+  background: var(--surface-2); border: 1px solid var(--border); border-left: 3px solid var(--border-strong); border-radius: var(--radius-sm);
+}
+.incident-btn:hover { border-color: var(--border-strong); border-left-color: var(--accent); }
+.incident-btn.on { border-left-color: var(--crit); background: var(--crit-soft); }
+.incident-label { font-weight: 600; font-size: var(--fs-sm); }
+.incident-hint { font-size: var(--fs-xs); color: var(--text-muted); }
+.incident-running { list-style: none; margin: 8px 0 0; padding: 0; font-size: var(--fs-xs); display: flex; flex-direction: column; gap: 3px; }
+.incident-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--crit); margin-right: 6px; animation: blink 1.2s infinite; }
+.incident-reset {
+  margin-top: 8px; width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; cursor: pointer;
+  border-radius: var(--radius-sm); border: 1px solid var(--good); background: var(--good-soft); color: var(--text); font-size: var(--fs-xs); font-weight: 600;
+}
+.incident-reset:disabled { opacity: 0.4; cursor: default; }
+
+/* environment page */
+.env-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.env-card { background: var(--surface-2); border-radius: var(--radius-sm); border-top: 3px solid var(--good); padding: 8px 12px 10px; min-width: 0; }
+.env-card.env-warn { border-top-color: var(--warn); background: var(--warn-soft); }
+.env-card.env-crit { border-top-color: var(--crit); background: var(--crit-soft); }
+.env-card-label { font-size: var(--fs-xs); color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.env-card-value { font-family: var(--font-head); font-weight: 700; font-size: 2rem; line-height: 1.1; }
+.env-warn .env-card-value { color: var(--warn); }
+.env-crit .env-card-value { color: var(--crit); }
+.env-card-foot { display: flex; justify-content: space-between; gap: 6px; font-size: var(--fs-xs); flex-wrap: wrap; }
+.env-level { font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
+.env-incidents { margin-top: 10px; padding: 7px 10px; border-radius: var(--radius-sm); border: 1px solid var(--crit); background: var(--crit-soft); font-size: var(--fs-sm); }
+.env-charts { display: flex; flex-direction: column; gap: 10px; }
+.env-chart { background: var(--surface-2); border-radius: var(--radius-sm); padding: 6px 8px 2px; min-width: 0; }
+.env-chart-head { display: flex; justify-content: space-between; font-size: var(--fs-xs); color: var(--text-2); text-transform: uppercase; letter-spacing: 0.05em; }
+.env-chart-head b { font-family: var(--font-head); font-size: 1rem; letter-spacing: 0; }
+.chart { position: relative; width: 100%; overflow: hidden; }
+.chart svg { display: block; }
+.chart-grid { stroke: var(--border); stroke-width: 1; }
+.chart-axis { fill: var(--text-muted); font-size: 10px; font-family: var(--font-body); }
+.chart-limit { stroke-width: 1.2; stroke-dasharray: 5 4; }
+.chart-limit-warn { stroke: var(--warn); }
+.chart-limit-crit { stroke: var(--crit); }
+.chart-limit-label { font-size: 10px; font-family: var(--font-body); }
+.chart-limit-label-warn { fill: var(--warn); }
+.chart-limit-label-crit { fill: var(--crit); }
+.chart-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+@media (max-width: 1100px) {
+  .kpi-row .kpi-climate { grid-column: span 3; }
+}
+@media (max-width: 760px) {
+  .kpi-row .kpi-climate { grid-column: span 2; }
+  .env-cards { grid-template-columns: minmax(0, 1fr); }
+  .toasts { top: auto; bottom: 72px; }
+}

@@ -40,7 +40,7 @@ from isaacsim.gui.components.element_wrappers import ScrollingWindow
 from isaacsim.gui.components.menu import MenuItemDescription
 from omni.kit.menu.utils import add_menu_items, remove_menu_items
 
-from . import dt_heatmap, dt_info_panels, paths, perf_monitor, scene_look, twin_bridge
+from . import dt_environment, dt_heatmap, dt_info_panels, paths, perf_monitor, scene_look, twin_bridge
 from .global_variables import EXTENSION_DESCRIPTION, EXTENSION_TITLE
 from .ui_builder import UIBuilder
 
@@ -120,6 +120,11 @@ class Extension(omni.ext.IExt):
             dt_info_panels.start(data_file=self._data_file)
         if _setting(ext_id, "heatmap_autostart", False):
             dt_heatmap.start(data_file=self._data_file)
+        # Simulated store environment (air temperature / humidity / CO2) + fixture temperature incidents
+        if _flag(_setting(ext_id, "environment_enabled", True)):
+            dt_environment.MARKERS = _flag(_setting(ext_id, "env_markers", True))
+            dt_environment.SENSOR_POSITION = str(_setting(ext_id, "env_sensor_position", "") or "")
+            dt_environment.start(self._data_file)
 
         # Dashboard bridge (twin_bridge.py): TwinState out / commands in over the stream's custom messages.
         # "auto" = on when streaming (stream_layout).
@@ -134,7 +139,7 @@ class Extension(omni.ext.IExt):
         # Optional window with the on/off switch
         self.ui_builder = UIBuilder(self._data_file)
         self._window = ScrollingWindow(
-            title=EXTENSION_TITLE, width=420, height=220, visible=False, dockPreference=ui.DockPreference.LEFT_BOTTOM
+            title=EXTENSION_TITLE, width=420, height=300, visible=False, dockPreference=ui.DockPreference.LEFT_BOTTOM
         )
         self._window.set_visibility_changed_fn(self._on_window)
 
@@ -170,6 +175,7 @@ class Extension(omni.ext.IExt):
         if stage is not None and self._look_touched:
             scene_look.clear(stage, self._look_touched)
         twin_bridge.stop()
+        dt_environment.stop()
         dt_heatmap.stop()
         dt_info_panels.stop()
         perf_monitor.stop()

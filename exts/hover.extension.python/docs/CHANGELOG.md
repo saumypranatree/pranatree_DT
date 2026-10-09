@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.15.0] - 2026-10-08
+### Added
+- Store environment (SIMULATED placeholder data until real sensors are connected): `store_env.py` (pure Python, unit
+  tested) + `dt_environment.py` (Kit side). One store sensor: air temperature, humidity and CO2. CO2 = outdoor
+  420 ppm + what the people in the store breathe out, removed by ventilation (30 customers + 8 staff, 1255 m2 x 5 m,
+  2 air changes / h -> ~480 ppm); slow drift. Normal values never reach an alert.
+- Incidents for demos (dashboard "Incident" menu, extension window buttons, dtCommand `incident`), demo speed:
+  fridge failure (a cabinet and its doors, or one fridge / vending: +0.05 deg C/s, past 5 deg C in ~30-50 s),
+  door left open (+0.04 deg C/s; a door OPEN in dt_data.json warms the same way), ventilation failure (CO2
+  +14 ppm/s: 1000 ppm ~40 s, 1500 ppm ~75 s), AC failure (air +0.06 deg C/s: 26 deg C ~70 s, 28 ~100 s; humidity
+  up; bakery counters warm with the air), Reset (all back to normal in 30 s). Fridge incidents use the selected
+  fridge / door, else a random one.
+- Info panels: temperatures include incident effects (no longer clamped to the safe range) and turn red outside it;
+  doors opened by an incident show OPEN.
+- 3D markers in the session layer (/DT_Environment, settings `env_markers`, `env_sensor_position`): glowing red frame
+  + beacon around every fixture out of range (one per wall-fridge cabinet); store sensor post near the sales floor
+  centre with a green / amber / red status light.
+- twin_bridge: TwinState `environment` (+ 30-minute history in the first state after a viewer connects).
+- Settings `environment_enabled`, `env_markers`, `env_sensor_position`.
+### Changed
+- dt_data.json: Wall Fridge Door 4 CLOSED (was permanently OPEN - with doors now warming when open it would have been
+  a permanent alert).
+- Temperature ranges in one place: `store_env.TEMP_RANGE` (dt_info_panels imports it).
+
 ## [1.14.0] - 2026-10-07
 ### Added
 - Roof toggle: the store's ceiling is one glass sheet (Section2/3 of SM_SMBuilding, no separate roof). Hidden by default

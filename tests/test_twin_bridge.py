@@ -189,6 +189,37 @@ class RoofCommandTest(unittest.TestCase):
         self.assertNotIn("roof", tb.build_state(None, [], OBJECTS, {}, "usd", 0.0, None, False, {}, {})["layers"])
 
 
+class IncidentCommandTest(unittest.TestCase):
+    def test_incident(self):
+        self.assertEqual(tb.validate_command({"cmd": "incident", "kind": "fridge_failure",
+                                              "target": "/Root/SM_WallRefrigerator_Door4"}),
+                         {"cmd": "incident", "kind": "fridge_failure", "target": "/Root/SM_WallRefrigerator_Door4"})
+        self.assertEqual(tb.validate_command({"cmd": "incident", "kind": "reset"}),
+                         {"cmd": "incident", "kind": "reset", "target": None})
+        for bad in ({"cmd": "incident"}, {"cmd": "incident", "kind": "fire"},
+                    {"cmd": "incident", "kind": "door_open", "target": "../x"}):
+            with self.assertRaises(ValueError):
+                tb.validate_command(bad)
+
+    def test_kinds_match_store_env(self):
+        import store_env
+
+        self.assertEqual(set(tb.INCIDENT_KINDS), set(store_env.INCIDENTS) | {"reset"})
+
+    def test_state_environment(self):
+        import store_env
+
+        m = store_env.EnvModel(seed=1)
+        m.set_objects(OBJECTS)
+        m.update(0.0)
+        st = tb.build_state(None, [], OBJECTS, {}, "usd", 0.0, None, False, {}, {},
+                            environment=m.state(0.0, with_history=True))
+        env = json.loads(json.dumps(st))["environment"]
+        self.assertTrue(env["simulated"])
+        self.assertEqual(set(env["history"]), {"step_s", "age_s", "air_temp_c", "humidity_pct", "co2_ppm"})
+        self.assertNotIn("environment", tb.build_state(None, [], OBJECTS, {}, "usd", 0.0, None, False, {}, {}))
+
+
 class EnvelopeTest(unittest.TestCase):
     def test_parse_incoming_forms(self):
         body = {"cmd": "reset_cameras"}

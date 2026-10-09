@@ -15,6 +15,9 @@ const PATHS = {
   search: 'M10.5 18a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15zM16 16l5 5',
   chevron: 'M9 6l6 6-6 6',
   menu: 'M4 6h16M4 12h16M4 18h16',
+  climate: 'M10 14.5V4a2 2 0 1 1 4 0v10.5a4 4 0 1 1-4 0zM12 17.5v-6M17 5h3M17 9h3M17 13h2',
+  bell: 'M6 16V11a6 6 0 1 1 12 0v5l2 2H4zM10 21h4',
+  bellOff: 'M6 16V11a6 6 0 0 1 9.5-4.9M18 11v5l2 2H4M10 21h4M3 3l18 18',
 } as const;
 
 export type IconName = keyof typeof PATHS;

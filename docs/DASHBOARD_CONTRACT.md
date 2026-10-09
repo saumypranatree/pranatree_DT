@@ -23,7 +23,14 @@ Envelope both ways: `{ "event_type": <string>, "payload": <object> }`.
 
 Commands: `focus` (glide camera to the object, select it), `select`, `camera` (Camera 1 / Camera 2), `reset_cameras`,
 `layer` (heatmap / customers / aisles / roof on/off; roof = the store's glass ceiling), `glow`, `light` (sun on/off, intensity, elevation, azimuth, renderer shadows on/off - partial updates;
-state field `lighting`).
+state field `lighting`), `incident` (simulated demo incident: `fridge_failure` / `door_open` with an optional fridge or
+door `target` - null = random -, `ventilation_failure`, `ac_failure`, or `reset`).
+
+State field `environment` (extension >= 1.15, SIMULATED until real sensors exist - `dt_environment.py` / `store_env.py`):
+store air `air_temp_c`, `humidity_pct`, `co2_ppm` (one store sensor; CO2 follows the people in the store), `people`,
+running `incidents`, and `history` (last 30 min, 5 s steps) only in the first state after a viewer connects. Fixture
+temperatures and door states in `fixtures` include the incident effects. Normal drift never leaves the safe ranges;
+only incidents do (demo speed: alerts after ~30-90 s, Reset back to normal in ~30 s).
 
 Transport (verified on Isaac Sim 5.0 / Kit 107.3, @nvidia/ov-web-rtc 6.7): custom messages of the Kit livestream,
 same WebRTC connection as the video - no extra extension, port or server.
@@ -39,8 +46,10 @@ same WebRTC connection as the video - no extra extension, port or server.
 - Static fixture data: `data/dt_data.json`, served by the dashboard dev server at `/data/dt_data.json`.
 - Live data: `TwinState` from the extension (simulation in `store_sim.py`, live fixture values as in
   `dt_info_panels.py`).
-- Alerts are computed in the dashboard with `ALERTS` in `types.ts` (low stock < 30 %, fridge temperature outside the
-  type's range, door OPEN, checkout queue >= 4).
+- Alerts are computed in the dashboard with `ALERTS` in `types.ts` (low stock < 30 %, fridge / vending / bakery
+  temperature outside the type's range, door OPEN, checkout queue >= 4, store air: temperature 18-26 °C warning /
+  16-28 °C critical, humidity 30-60 % / 20-70 %, CO2 > 1000 / > 1500 ppm). Same numbers as `store_env.py`
+  (TEMP_RANGE, ENV_LIMITS) - change both together. Temperature, door and store air alerts pop up with a sound.
 
 ## Rules
 - One browser can watch the stream at a time; a second viewer gets a plain error message.

@@ -1,10 +1,12 @@
 /**
  * Demo TwinClient: no Isaac Sim needed. Loads /data/dt_data.json and emits a plausible TwinState every second
  * (slow drift like the twin's placeholder values, a simple shopper / checkout model). Seeded -> repeatable.
- * Commands update TwinState.layers / camera; focus / select emit a TwinSelection.
+ * Commands update TwinState.layers / camera; focus / select emit a TwinSelection. Store air + fixture temperature
+ * incidents come from envSim.ts (same model as the twin): nothing goes out of range until an incident is started.
  */
 import type { TwinClient, Unsubscribe } from './TwinClient';
 import { ALERTS, LIGHT_LIMITS } from './types';
+import { EnvSim } from './envSim';
 import type {
   TwinLighting,
   AisleStat, CheckoutStat, DtData, FixtureLive, TwinCommand, TwinSelection, TwinState, TwinStatus,
@@ -33,9 +35,9 @@ interface FixtureSim {
   live: FixtureLive;
   baseTemp?: number;
   basePower?: number;
+  baseDoor?: string;
   maxProducts?: number;
-  excursion: number;   // ticks left of a temperature excursion
-  doorOpen: number;    // ticks left with the door OPEN
+  phase: number;       // temperature drift phase
 }
 
 interface CheckoutSim { stat: CheckoutStat; }
@@ -70,6 +72,8 @@ export class DemoClient implements TwinClient {
   private layers: TwinState['layers'] = { heatmap: true, customers: true, aisles: false, in_scene: true, glow: 400, roof: false };
   private lighting: TwinLighting = { sun: true, intensity: 3500, elevation_deg: 40, azimuth_deg: 240, shadows: true };
   private lastState: TwinState | null = null;
+  private env: EnvSim | null = null;
+  private envHistory = true;     // first state carries the environment history (as the twin does on connect)
   private stopped = false;
 
   constructor(private dataUrl = '/data/dt_data.json') {}
@@ -152,6 +156,9 @@ export class DemoClient implements TwinClient {
       case 'glow':
         this.layers = { ...this.layers, glow: clamp(command.value, 0, 1000) };
         break;
+      case 'incident':
+        this.env?.trigger(this.tick, command.kind, command.target ?? null);
+        break;
     }
   }
 
@@ -166,7 +173,7 @@ export class DemoClient implements TwinClient {
       const maxProducts = o.num_products != null && o.stock_percent
         ? Math.round(o.num_products / (o.stock_percent / 100)) : undefined;
       this.fixtures.set(path, {
-        live, baseTemp: o.temperature_c, basePower: o.power_w, maxProducts, excursion: 0, doorOpen: 0,
+        live, baseTemp: o.temperature_c, basePower: o.power_w, baseDoor: o.door_status, maxProducts, phase: this.rand() * 6.28,
       });
       if (o.type === 'checkout') {
         const m = /CheckoutCounter_?0*(\d+)$/.exec(path);
@@ -197,6 +204,8 @@ export class DemoClient implements TwinClient {
     this.aisles.forEach((a, i) => (a.rate = 25 + ((i * 37) % 60) + this.rand() * 15));
     for (const a of this.aisles) for (const it of a.items) this.sales.set(it, Math.floor(this.rand() * 40));
     this.visitsTotal = Math.round((ZONES.reduce((s, z) => s + z.rate, 0) * START_SIM_S) / 3600);
+    this.env = new EnvSim(data.objects ?? {}, this.rand);
+    this.env.prefill(0, 1800);   // 30 minutes of history for the chart
   }
 
   private step() {
@@ -204,23 +213,21 @@ export class DemoClient implements TwinClient {
     this.tick += 1;
     this.simTime += SIM_S_PER_TICK;
 
-    // fixtures
-    const fridgePaths: string[] = [];
+    // fixtures: temperatures drift inside their range; incidents (envSim) add an offset / open a door
+    const env = this.env!;
+    const t = this.tick;
     for (const [path, f] of this.fixtures) {
       const L = f.live;
       const range = ALERTS.tempRangeC[L.type];
-      if (range) fridgePaths.push(path);
+      let hot = 0;
       if (L.temperature_c != null && f.baseTemp != null) {
-        let target = f.baseTemp;
-        if (f.excursion > 0) { target = (range ? range[1] : f.baseTemp) + 0.9; f.excursion -= 1; }
-        if (f.doorOpen > 0) target += 1.2;
-        L.temperature_c = round1(L.temperature_c + (target - L.temperature_c) * 0.15 + (r() - 0.5) * 0.12);
+        const drifted = f.baseTemp + 0.4 * Math.sin(t / 40 * 6.28 + f.phase);
+        hot = env.fixtureOffset(path, L.type, t);
+        L.temperature_c = Math.round(((range ? clamp(drifted, range[0], range[1]) : drifted) + hot) * 100) / 100;
       }
-      if (L.door_status != null) {
-        if (f.doorOpen > 0) { f.doorOpen -= 1; L.door_status = f.doorOpen > 0 ? 'OPEN' : 'CLOSED'; }
-      }
+      if (L.door_status != null) L.door_status = env.doorStatus(path, f.baseDoor) ?? L.door_status;
       if (L.power_w != null && f.basePower != null) {
-        const boost = f.doorOpen > 0 || f.excursion > 0 ? 1.18 : 1;
+        const boost = hot > 0.5 && L.type !== 'bakery' ? 1.18 : 1;   // compressor working hard
         L.power_w = Math.round(f.basePower * boost * (0.96 + r() * 0.08));
       }
       if (L.stock_percent != null) {
@@ -232,21 +239,10 @@ export class DemoClient implements TwinClient {
       if (L.freshness_percent != null) L.freshness_percent = round1(clamp(L.freshness_percent - r() * 0.03, 50, 100));
     }
 
-    // occasional events: one fridge door open, one temperature excursion
-    if (fridgePaths.length) {
-      const anyOpen = fridgePaths.some((p) => this.fixtures.get(p)!.doorOpen > 0);
-      if (!anyOpen && (this.tick === 3 || r() < 0.04)) {
-        const f = this.fixtures.get(fridgePaths[Math.floor(r() * fridgePaths.length)])!;
-        if (f.live.door_status != null) { f.doorOpen = 6 + Math.floor(r() * 8); f.live.door_status = 'OPEN'; }
-      }
-      const anyHot = fridgePaths.some((p) => this.fixtures.get(p)!.excursion > 0);
-      if (!anyHot && (this.tick === 5 || r() < 0.02)) {
-        this.fixtures.get(fridgePaths[Math.floor(r() * fridgePaths.length)])!.excursion = 15 + Math.floor(r() * 15);
-      }
-    }
-
     // customers + zones
     this.customers = clamp(Math.round(this.customers + (r() - 0.5) * 3 + (30 - this.customers) * 0.2), 22, 38);
+    env.customers = this.customers;
+    env.update(t);
     this.zoneRates = this.zoneRates.map((v, i) => clamp(v + (r() - 0.5) * 6 + (ZONES[i].rate - v) * 0.1, 5, 400));
     this.visitsTotal += (this.zoneRates.reduce((a, b) => a + b, 0) / 3600) * SIM_S_PER_TICK * (0.6 + r() * 0.8);
 
@@ -309,7 +305,15 @@ export class DemoClient implements TwinClient {
       layers: { ...this.layers },
       lighting: { ...this.lighting },
       perf: { render_fps: null, longest_stall_ms: null, profile: 'demo' },
+      environment: this.envState(),
     };
+  }
+
+  private envState() {
+    if (!this.env) return undefined;
+    const st = this.env.state(this.tick, this.envHistory);
+    this.envHistory = false;
+    return st;
   }
 
   private emitState(s: TwinState) {

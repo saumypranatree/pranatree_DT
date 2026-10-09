@@ -26,7 +26,7 @@ export function TwinPanel({ videoRef, status, detail, demo, state, selection, da
       <div className="twin-stage">
         <div className="twin-box">
           <TwinViewport videoRef={videoRef} status={status} detail={detail} demo={demo} />
-          <TwinToolbar state={state} send={send} />
+          <TwinToolbar state={state} selection={selection} send={send} />
           {/* overlay on the video (overview) or a slim card under it (split pages), placed by CSS */}
           <div className="twin-side">
             <SelectedCard selection={selection} state={state} data={data} send={send} />

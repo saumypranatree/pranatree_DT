@@ -7,6 +7,7 @@ const ITEMS: { route: Route; label: string; icon: IconName }[] = [
   { route: 'overview', label: 'Overview', icon: 'overview' },
   { route: 'shelves', label: 'Shelves', icon: 'shelves' },
   { route: 'fridges', label: 'Fridges', icon: 'fridges' },
+  { route: 'environment', label: 'Environment', icon: 'climate' },
   { route: 'checkouts', label: 'Checkouts', icon: 'checkouts' },
   { route: 'zones', label: 'Zones', icon: 'zones' },
 ];

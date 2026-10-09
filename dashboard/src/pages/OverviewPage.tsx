@@ -5,18 +5,19 @@ import { fmt } from '../lib/names';
 import { avgStock, totalPower } from '../lib/derived';
 import type { Route } from '../hooks/useHashRoute';
 import { Icon } from '../components/Icon';
+import { ENV_KEYS, ENV_META, envLevel, fmtEnv, toneOf } from '../lib/environment';
 
 interface Props {
   state: TwinState | null;
   alerts: TwinAlert[];
-  onFocus: (path: string) => void;
+  onShowAlert: (a: TwinAlert) => void;
   navigate: (r: Route) => void;
 }
 
 type Tone = 'good' | 'warn' | 'crit' | undefined;
 
-/** Overview: six headline numbers above the big live twin. Each card links to its page; alerts open a list. */
-export function OverviewPage({ state, alerts, onFocus, navigate }: Props) {
+/** Overview: headline numbers above the big live twin. Each card links to its page; alerts open a list. */
+export function OverviewPage({ state, alerts, onShowAlert, navigate }: Props) {
   const s = state?.store;
   const open = state?.checkouts.filter((c) => c.open) ?? [];
   const queued = open.reduce((n, c) => n + c.queue, 0);
@@ -37,7 +38,8 @@ export function OverviewPage({ state, alerts, onFocus, navigate }: Props) {
         onClick={() => navigate('shelves')}
       />
       <Kpi label="Total power" value={state ? fmt.dec(totalPower(state) / 1000, 1) : '-'} unit="kW" sub="fridges, vending, lights" onClick={() => navigate('fridges')} />
-      <AlertsKpi alerts={alerts} ready={state != null} crit={crit} onFocus={onFocus} />
+      <ClimateKpi state={state} onClick={() => navigate('environment')} />
+      <AlertsKpi alerts={alerts} ready={state != null} crit={crit} onShow={onShowAlert} />
       <Kpi label="Avg time in store" value={fmt.dec(s?.avg_time_in_store_min)} unit="min" sub="per visit" onClick={() => navigate('zones')} />
     </div>
   );
@@ -58,9 +60,30 @@ function Kpi({ label, value, unit, sub, tone, onClick }: KpiProps) {
   );
 }
 
-const KIND: Record<AlertKind, string> = { stock: 'Stock', temp: 'Temperature', door: 'Door', queue: 'Queue' };
+/** Wide card: store air temperature, humidity and CO2, each coloured by its level. */
+function ClimateKpi({ state, onClick }: { state: TwinState | null; onClick: () => void }) {
+  const env = state?.environment;
+  if (state && !env) return null;   // older twin without the environment model
+  const levels = ENV_KEYS.map((k) => envLevel(k, env?.[k]));
+  const tone: Tone = !env ? undefined : levels.includes('critical') ? 'crit' : levels.includes('warning') ? 'warn' : undefined;
+  return (
+    <button type="button" className={`kpi kpi-climate ${tone ? `kpi-${tone}` : ''}`} onClick={onClick} title="Store climate - open the Environment page">
+      <span className="kpi-label">Store climate{env?.simulated ? ' (simulated)' : ''}<Icon name="chevron" size={14} className="kpi-go" /></span>
+      <span className="climate-vals">
+        {ENV_KEYS.map((k, i) => (
+          <span key={k} className={`climate-val ${env && levels[i] !== 'ok' ? `tone-text-${toneOf(levels[i])}` : ''}`}>
+            <span className="kpi-value">{fmtEnv(k, env?.[k])}<span className="kpi-unit">{ENV_META[k].unit}</span></span>
+            <span className="kpi-sub">{ENV_META[k].short}</span>
+          </span>
+        ))}
+      </span>
+    </button>
+  );
+}
 
-function AlertsKpi({ alerts, ready, crit, onFocus }: { alerts: TwinAlert[]; ready: boolean; crit: number; onFocus: (p: string) => void }) {
+const KIND: Record<AlertKind, string> = { stock: 'Stock', temp: 'Temperature', door: 'Door', queue: 'Queue', env: 'Store air' };
+
+function AlertsKpi({ alerts, ready, crit, onShow }: { alerts: TwinAlert[]; ready: boolean; crit: number; onShow: (a: TwinAlert) => void }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -92,15 +115,15 @@ function AlertsKpi({ alerts, ready, crit, onFocus }: { alerts: TwinAlert[]; read
             <span>Active alerts</span>
             <span className="muted">click one to show it in the twin</span>
           </div>
-          {alerts.length === 0 && <div className="alert-ok">All fixtures in range, no long queues.</div>}
+          {alerts.length === 0 && <div className="alert-ok">All fixtures and store air in range, no long queues.</div>}
           <div className="alerts-pop-list">
             {alerts.map((a) => (
               <button
                 key={a.id}
                 type="button"
                 className={`alert alert-${a.severity}`}
-                onClick={() => { onFocus(a.path); setOpen(false); }}
-                title="Show in twin"
+                onClick={() => { onShow(a); setOpen(false); }}
+                title={a.path ? 'Show in twin' : 'Open the Environment page'}
               >
                 <Icon name="alert" size={16} className="alert-icon" />
                 <span className="alert-body">
@@ -109,7 +132,7 @@ function AlertsKpi({ alerts, ready, crit, onFocus }: { alerts: TwinAlert[]; read
                     <span className="alert-sev">{a.severity === 'critical' ? 'Critical' : 'Warning'} · {KIND[a.kind]}</span> {a.detail}
                   </span>
                 </span>
-                <span className="alert-go"><Icon name="target" size={15} /> Show</span>
+                <span className="alert-go"><Icon name="target" size={15} /> {a.path ? 'Show' : 'Open'}</span>
               </button>
             ))}
           </div>

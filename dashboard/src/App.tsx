@@ -1,8 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { chooseClient, useTwin } from './hooks/useTwin';
 import { useStaticData } from './hooks/useStaticData';
 import { useHashRoute, type Route } from './hooks/useHashRoute';
-import { computeAlerts } from './lib/alerts';
+import { computeAlerts, type TwinAlert } from './lib/alerts';
+import { unlockAudioOnGesture } from './lib/sound';
+import { useEnvHistory } from './hooks/useEnvHistory';
+import { AlertToasts } from './components/AlertToasts';
+import { EnvironmentPage } from './pages/EnvironmentPage';
 import { Header } from './components/Header';
 import { Sidebar, type NavBadge } from './components/Sidebar';
 import { TwinPanel } from './components/TwinPanel';
@@ -14,11 +18,18 @@ import { ZonesPage } from './pages/ZonesPage';
 
 // chosen once per page load: the client (and the <video> it streams into) must never be re-created
 const CLIENT = chooseClient();
+unlockAudioOnGesture();
+const MUTE_KEY = 'dt.alertSoundMuted';
+
+function readMuted(): boolean {
+  try { return window.localStorage.getItem(MUTE_KEY) === '1'; } catch { return false; }
+}
 
 const HINT: Record<Route, string> = {
   overview: 'Click an object in the twin, or open a page on the left for details.',
   shelves: 'Click a row to fly the camera to that shelf.',
   fridges: 'Click a door segment or a cabinet title to fly the camera there.',
+  environment: 'Start a demo incident with "Incident" in the twin toolbar; click a temperature point to fly there.',
   checkouts: 'Click a counter to fly the camera there.',
   zones: 'Aisle ranks #1 / #2 / #3 are shown in the twin while this page is open.',
 };
@@ -29,7 +40,15 @@ export default function App() {
   const data = useStaticData();
   const [route, navigate] = useHashRoute();
   const alerts = useMemo(() => computeAlerts(state), [state]);
+  const envHistory = useEnvHistory(state);
   const focus = useCallback((path: string) => send({ cmd: 'focus', path }), [send]);
+  // alert "Show": fly to the fixture, or open the Environment page for a store-wide reading
+  const showAlert = useCallback((a: TwinAlert) => (a.path ? focus(a.path) : navigate('environment')), [focus, navigate]);
+  const [muted, setMuted] = useState(readMuted);
+  const toggleMute = useCallback(() => setMuted((m) => {
+    try { window.localStorage.setItem(MUTE_KEY, m ? '0' : '1'); } catch { /* private window: not remembered */ }
+    return !m;
+  }), []);
   const selectedPath = selection?.path ?? null;
   const ready = state != null;
 
@@ -48,28 +67,34 @@ export default function App() {
     const b: Partial<Record<Route, NavBadge>> = {};
     const count = (pred: (k: string) => boolean) => alerts.filter((a) => pred(a.kind));
     const stock = count((k) => k === 'stock');
-    const fridge = count((k) => k === 'temp' || k === 'door');
+    const isFridge = (p: string) => !!p && !!state?.fixtures[p] && state.fixtures[p].type !== 'bakery';
+    const fridge = alerts.filter((a) => (a.kind === 'temp' || a.kind === 'door') && isFridge(a.path));
+    const env = alerts.filter((a) => a.kind === 'env' || (a.kind === 'temp' && !isFridge(a.path)));
     const queue = count((k) => k === 'queue');
     const tone = (l: typeof alerts) => (l.some((a) => a.severity === 'critical') ? 'crit' : 'warn') as NavBadge['tone'];
     if (stock.length) b.shelves = { count: stock.length, tone: tone(stock), title: `${stock.length} low stock` };
     if (fridge.length) b.fridges = { count: fridge.length, tone: tone(fridge), title: `${fridge.length} fridge alerts` };
+    if (env.length) b.environment = { count: env.length, tone: tone(env), title: `${env.length} store air / bakery alerts` };
     if (queue.length) b.checkouts = { count: queue.length, tone: tone(queue), title: `${queue.length} long queues` };
     if (alerts.length) b.overview = { count: alerts.length, tone: tone(alerts), title: `${alerts.length} active alerts` };
     return b;
-  }, [alerts]);
+  }, [alerts, state]);
 
   let content: ReactNode;
   switch (route) {
     case 'shelves': content = <ShelvesPage state={state} data={data} selectedPath={selectedPath} onFocus={focus} />; break;
     case 'fridges': content = <FridgesPage state={state} data={data} selectedPath={selectedPath} onFocus={focus} />; break;
+    case 'environment': content = <EnvironmentPage state={state} data={data} history={envHistory} selectedPath={selectedPath} onFocus={focus} />; break;
     case 'checkouts': content = <CheckoutsPage state={state} selectedPath={selectedPath} onFocus={focus} />; break;
     case 'zones': content = <ZonesPage state={state} onFocus={focus} />; break;
-    default: content = <OverviewPage state={state} alerts={alerts} onFocus={focus} navigate={navigate} />;
+    default: content = <OverviewPage state={state} alerts={alerts} onShowAlert={showAlert} navigate={navigate} />;
   }
 
   return (
     <div className="app">
-      <Header status={status} detail={statusDetail} demo={CLIENT.demo} simTimeS={state?.sim_time_s ?? null} />
+      <Header status={status} detail={statusDetail} demo={CLIENT.demo} simTimeS={state?.sim_time_s ?? null}
+        muted={muted} onToggleMute={toggleMute} />
+      <AlertToasts alerts={alerts} ready={ready} muted={muted} onShow={showAlert} />
       <Sidebar route={route} badges={badges} />
       {/* The twin panel keeps its place in the tree on every page (only the layout class changes), so React never
           re-creates the <video> and the single-viewer stream is not reconnected when switching pages. */}

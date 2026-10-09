@@ -1,10 +1,13 @@
 import type { TwinStatus } from '../twin/types';
+import { Icon } from './Icon';
 
 interface Props {
   status: TwinStatus;
   detail: string | null;
   demo: boolean;
   simTimeS: number | null;
+  muted: boolean;
+  onToggleMute: () => void;
 }
 
 const STATUS_TEXT: Record<TwinStatus, string> = {
@@ -15,7 +18,7 @@ const STATUS_TEXT: Record<TwinStatus, string> = {
   error: 'Error',
 };
 
-export function Header({ status, detail, demo, simTimeS }: Props) {
+export function Header({ status, detail, demo, simTimeS, muted, onToggleMute }: Props) {
   const tone = status === 'connected' ? (demo ? 'demo' : 'live') : status === 'connecting' ? 'pending' : 'down';
   const text = status === 'connected' && demo ? 'Demo data' : STATUS_TEXT[status];
   return (
@@ -34,6 +37,15 @@ export function Header({ status, detail, demo, simTimeS }: Props) {
             <span className="sim-clock-value">{formatClock(simTimeS)}</span>
           </div>
         )}
+        <button
+          type="button"
+          className={`icon-btn sound-btn ${muted ? 'muted' : ''}`}
+          onClick={onToggleMute}
+          aria-pressed={!muted}
+          title={muted ? 'Alert sound off - click to turn on' : 'Alert sound on - click to mute'}
+        >
+          <Icon name={muted ? 'bellOff' : 'bell'} size={18} />
+        </button>
         <div className={`status-pill status-${tone}`} title={detail ?? undefined} role="status">
           <span className="status-dot" />
           {text}

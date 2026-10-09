@@ -19,7 +19,7 @@ import omni.ui as ui
 from isaacsim.gui.components.element_wrappers import CheckBox, CollapsableFrame, TextBlock
 from isaacsim.gui.components.ui_utils import get_style
 
-from . import dt_heatmap, dt_info_panels
+from . import dt_environment, dt_heatmap, dt_info_panels
 
 
 class UIBuilder:
@@ -48,6 +48,17 @@ class UIBuilder:
                 )
                 self.wrapped_ui_elements.append(heat_box)
 
+                # Demo: simulated incidents (same as the dashboard's "Incident" menu). Fridge incidents use the
+                # selected fridge / door, else a random one.
+                ui.Label("Simulate incident (placeholder data)", height=20)
+                with ui.HStack(spacing=4, height=24):
+                    for label, kind in (("Fridge failure", "fridge_failure"), ("Door open", "door_open")):
+                        ui.Button(label, clicked_fn=lambda k=kind: self._incident(k))
+                with ui.HStack(spacing=4, height=24):
+                    for label, kind in (("Ventilation", "ventilation_failure"), ("AC failure", "ac_failure"),
+                                        ("Reset", "reset")):
+                        ui.Button(label, clicked_fn=lambda k=kind: self._incident(k))
+
                 TextBlock(
                     "Data File",
                     self._data_file,
@@ -66,6 +77,16 @@ class UIBuilder:
             dt_heatmap.start(data_file=self._data_file)
         else:
             dt_heatmap.stop()
+
+    @staticmethod
+    def _incident(kind):
+        import omni.usd
+
+        target = None
+        if kind in ("fridge_failure", "door_open"):
+            sel = omni.usd.get_context().get_selection().get_selected_prim_paths()
+            target = sel[0] if sel else None
+        dt_environment.trigger(kind, target)
 
     def cleanup(self):
         """Releases the window widgets only; the info panels keep running."""

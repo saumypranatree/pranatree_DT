@@ -18,6 +18,11 @@
   (`stage_path`, `open_stage_on_startup`), menu + window.
 - `camera_rig.py` - pure pxr: Camera 1 / 2 poses, glide (ease + slerp), lens fit, data/cameras.json (unit tested).
   dt_heatmap.py drives /OmniverseKit_Persp with TransformPrimCommand inside a SESSION-layer EditContext.
+- `store_env.py` - pure Python: SIMULATED store air (temperature / humidity / CO2 from people + drift), fixture
+  temperature incidents (fridge failure, door open, ventilation, AC, reset; demo speed), thresholds (unit tested).
+  `dt_environment.py` - Kit side: runs it ~1/s, offsets for panels + bridge, session-layer markers under
+  /DT_Environment (red frame + beacon on fixtures out of range, store sensor post with status light).
+  dashboard/src/twin/envSim.ts = the same model for `?demo` (keep both in step).
 - `paths.py` - repo-relative locations of data file, stage and cameras.json (no omni imports).
 - `twin_bridge.py` - dashboard link over the stream: dtState (~1 s) / dtSelection out, dtCommand in
   (docs/DASHBOARD_CONTRACT.md). `perf_monitor.py` - [perf] FPS / stall log, stream render profile.

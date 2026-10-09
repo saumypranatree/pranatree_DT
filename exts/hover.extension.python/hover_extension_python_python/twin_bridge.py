@@ -15,7 +15,9 @@ The livestream plugin (omni.kit.streamsdk.plugins, carb.livestream-rtc) listens 
 Envelope both ways: {"event_type": <str>, "payload": <object>}
     Kit -> web  "dtState"      TwinState, about once per second (and right after a browser connects)
     Kit -> web  "dtSelection"  TwinSelection, when the selected fixture changes
-    web -> Kit  "dtCommand"    TwinCommand: focus / select / camera / reset_cameras / layer / glow
+    web -> Kit  "dtCommand"    TwinCommand: focus / select / camera / reset_cameras / layer / glow / light / incident
+TwinState.environment (simulated air temperature / humidity / CO2 + running incidents, dt_environment.py) carries
+the last 30 minutes ("history") only in the first state after a viewer connects; the dashboard keeps the rest.
 
 Everything runs on Kit's main thread (update + message bus callbacks); USD changes only in the session layer
 (camera glide via dt_heatmap, selection). The top part of this file is pure Python (unit tested in
@@ -51,6 +53,7 @@ GLOW_RANGE = (0.0, 1000.0)     # dt_heatmap.GLOW_MAX
 LIGHT_RANGES = {"intensity": (0.0, 20000.0), "elevation_deg": (5.0, 90.0), "azimuth_deg": (0.0, 360.0)}  # = types.ts
 SHADOWS_SETTING = "/rtx/shadows/enabled"
 BUILDING_PRIM = "/Root/SM_SMBuilding"   # its ceiling glass = the store "roof" (layer 'roof')
+INCIDENT_KINDS = ("fridge_failure", "door_open", "ventilation_failure", "ac_failure", "reset")   # = store_env.INCIDENTS
 
 # FixtureLive keys -> decimals (None = keep as is)
 LIVE_KEYS = {"stock_percent": 1, "num_products": None, "max_product_pickup": None, "freshness_percent": 1,
@@ -101,12 +104,12 @@ def static_live(entry):
 
 
 def build_state(sim, checkouts, objects, show, mode, glow, camera_current, camera_moving, perf, fixtures,
-                zone_titles=None, lighting=None, roof=None):
+                zone_titles=None, lighting=None, roof=None, environment=None):
     """TwinState dict (dashboard/src/twin/types.ts) from the running simulation.
 
     sim: store_sim.ShopSim or None (store not loaded yet -> zeros); checkouts: StoreLayout.checkouts;
     objects: dt_data.json "objects" (prim path -> entry); show: dt_heatmap._show; perf: dict with render_fps,
-    longest_stall_ms, profile; fixtures: {path: FixtureLive}."""
+    longest_stall_ms, profile; fixtures: {path: FixtureLive}; environment: store_env.EnvModel.state() or None."""
     titles = zone_titles or ZONE_TITLES_FALLBACK
     by_name = paths_by_name(objects)
     state = {
@@ -123,6 +126,8 @@ def build_state(sim, checkouts, objects, show, mode, glow, camera_current, camer
     }
     if roof is not None:
         state["layers"]["roof"] = bool(roof)
+    if environment is not None:
+        state["environment"] = environment
     if lighting is not None:
         state["lighting"] = {"sun": bool(lighting.get("sun")), "intensity": _num(lighting.get("intensity"), 0) or 0.0,
                              "elevation_deg": _num(lighting.get("elevation_deg"), 1) or 0.0,
@@ -226,6 +231,13 @@ def validate_command(cmd):
         if len(out) == 1:
             raise ValueError("light: nothing to change")
         return out
+    if name == "incident":
+        kind, target = cmd.get("kind"), cmd.get("target")
+        if kind not in INCIDENT_KINDS:
+            raise ValueError(f"incident: unknown kind {kind!r}")
+        if target is not None and not _is_prim_path(target):
+            raise ValueError(f"incident: bad target {target!r}")
+        return {"cmd": "incident", "kind": kind, "target": target}
     raise ValueError(f"unknown command {name!r}")
 
 
@@ -305,6 +317,7 @@ class TwinBridge:
         self._selection = "unset"     # last sent resolved selection path
         self._send_now = False
         self._send_sel = False
+        self._send_history = True     # next state carries the environment history (new viewer)
         self._clients = 0
         self._sent = 0
         self._received = 0
@@ -391,13 +404,16 @@ class TwinBridge:
                 self._send_sel = False
                 self._send_selection(force=True)
             self._load_data()
-            self._send(EV_STATE, self._state())
+            history = self._send_history
+            self._send(EV_STATE, self._state(with_history=history))
+            if history:
+                self._send_history = False
         except Exception as exc:
             _log(f"ERROR state update failed: {exc}")
         perf_monitor.record("bridge", time.perf_counter() - t0)
 
-    def _state(self):
-        from . import dt_heatmap, dt_info_panels, perf_monitor, store_sim
+    def _state(self, with_history=False):
+        from . import dt_environment, dt_heatmap, dt_info_panels, perf_monitor, store_sim
 
         hm = _instance(dt_heatmap)
         sim = hm.sim if hm is not None else None
@@ -410,7 +426,16 @@ class TwinBridge:
             hm._glow if hm is not None else 0.0,
             hm._rig.current if hm is not None else None, hm._rig.busy if hm is not None else False,
             perf, self._fixtures(_instance(dt_info_panels)), zone_titles=store_sim.ZONE_TITLES,
-            lighting=self._lighting(), roof=self._roof())
+            lighting=self._lighting(), roof=self._roof(), environment=self._environment(dt_environment, with_history))
+
+    @staticmethod
+    def _environment(dt_environment, with_history):
+        env = dt_environment.get()
+        try:
+            return env.state(with_history=with_history) if env is not None else None
+        except Exception as exc:
+            _log(f"ERROR environment state failed: {exc}")
+            return None
 
     def _fixtures(self, panels):
         """Live values of every fixture in dt_data.json - the same drifting numbers as the info panels show."""
@@ -425,8 +450,14 @@ class TwinBridge:
                     values = static_live(entry)
                 out[path] = fixture_live(entry["type"], values)
         else:
+            from . import dt_environment
+
+            env = dt_environment.get()
             for path, entry in self._objects.items():
-                out[path] = fixture_live(entry["type"], static_live(entry))
+                values = static_live(entry)
+                if env is not None:
+                    env.apply_live(path, entry, values)
+                out[path] = fixture_live(entry["type"], values)
         return out
 
     # ---------------------------------------------------------------- selection
@@ -474,6 +505,7 @@ class TwinBridge:
         if event.type == self._connected_type:
             self._clients += 1
             self._send_now = self._send_sel = True   # fresh state + selection for the new viewer
+            self._send_history = True
             _log("stream client connected")
         else:
             self._clients = max(0, self._clients - 1)
@@ -516,6 +548,12 @@ class TwinBridge:
             return
         if name == "light":
             self._light(cmd)
+            self._send_now = True
+            return
+        if name == "incident":
+            from . import dt_environment
+
+            dt_environment.trigger(cmd["kind"], cmd["target"])
             self._send_now = True
             return
         if name == "layer" and cmd["layer"] == "roof":

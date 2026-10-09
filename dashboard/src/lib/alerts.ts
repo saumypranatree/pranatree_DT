@@ -1,21 +1,25 @@
 import { ALERTS, type TwinState } from '../twin/types';
 import { prettyName } from './names';
+import { ENV_KEYS, ENV_META, envLevel, fmtEnv, rangeText } from './environment';
 
-export type AlertKind = 'stock' | 'temp' | 'door' | 'queue';
+export type AlertKind = 'stock' | 'temp' | 'door' | 'queue' | 'env';
 export type AlertSeverity = 'critical' | 'warning';
 
 export interface TwinAlert {
   id: string;
   kind: AlertKind;
   severity: AlertSeverity;
-  path: string;
+  path: string;                  // fixture to show in the twin ('' = store-wide reading)
   title: string;
   detail: string;
 }
 
 const SEVERITY_ORDER: Record<AlertSeverity, number> = { critical: 0, warning: 1 };
 
-/** All current alerts, computed from TwinState.fixtures + checkouts with the thresholds in ALERTS. */
+/** Alerts that pop up as a toast with a sound when they start (stock / queues only show in the lists). */
+export const NOTIFY_KINDS: AlertKind[] = ['temp', 'door', 'env'];
+
+/** All current alerts, computed from TwinState.fixtures + checkouts + environment with the thresholds in ALERTS. */
 export function computeAlerts(state: TwinState | null): TwinAlert[] {
   if (!state) return [];
   const out: TwinAlert[] = [];
@@ -42,6 +46,20 @@ export function computeAlerts(state: TwinState | null): TwinAlert[] {
       out.push({
         id: `door:${path}`, kind: 'door', path, severity: 'warning',
         title: `Door open - ${name}`, detail: 'Close the door to keep the cold chain',
+      });
+    }
+  }
+  const env = state.environment;
+  if (env) {
+    for (const key of ENV_KEYS) {
+      const lvl = envLevel(key, env[key]);
+      if (lvl === 'ok') continue;
+      const m = ENV_META[key];
+      const high = key === 'co2_ppm' || env[key] > (ALERTS.env[key].warning[1] ?? Infinity);
+      out.push({
+        id: `env:${key}`, kind: 'env', path: '', severity: lvl,
+        title: `${key === 'co2_ppm' ? 'CO₂ high' : `${m.label} too ${high ? 'high' : 'low'}`} - store`,
+        detail: `${fmtEnv(key, env[key])} ${m.unit} (normal ${rangeText(key)})`,
       });
     }
   }

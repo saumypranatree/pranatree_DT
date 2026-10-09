@@ -1,5 +1,5 @@
 [package]
-version = "1.14.0"
+version = "1.15.0"
 category = "Simulation"
 title = "hover.extension.python"
 description = "Digital twin info panels: hover or select shelves, refrigerators, vending machine and lights to see their data"
@@ -73,3 +73,13 @@ exts."hover.extension.python".sun_intensity = 3500.0
 exts."hover.extension.python".sun_elevation_deg = 40.0
 exts."hover.extension.python".sun_azimuth_deg = 240.0
 exts."hover.extension.python".sun_angle_deg = 0.53
+# Store environment (dt_environment.py / store_env.py, SIMULATED until real sensors are connected): store air
+# temperature, humidity and CO2 (CO2 follows the number of simulated customers) and fixture temperature incidents
+# for demos (fridge cooling failure, door left open, ventilation failure, AC failure, reset - dashboard "Incident"
+# menu or the extension window). Normal drift never leaves the safe ranges; only incidents do.
+exts."hover.extension.python".environment_enabled = true
+# 3D markers in the session layer: red frame + beacon on fixtures out of range, store sensor post with a
+# green / amber / red status light.
+exts."hover.extension.python".env_markers = true
+# Store sensor position "a,b" (stage units, floor plane); "" = aisle edge nearest the sales floor centre.
+exts."hover.extension.python".env_sensor_position = ""

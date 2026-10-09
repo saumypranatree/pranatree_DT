@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import type { TwinCommand, TwinState } from '../twin/types';
+import type { TwinCommand, TwinSelection, TwinState } from '../twin/types';
 import { Icon } from './Icon';
 import { LightControls } from './LightControls';
+import { IncidentMenu } from './IncidentMenu';
 
 interface Props {
   state: TwinState | null;
+  selection: TwinSelection | null;
   send: (cmd: TwinCommand) => void;
 }
 
@@ -17,7 +19,7 @@ const LAYERS: { key: LayerName; label: string; title: string }[] = [
 ];
 
 /** Compact bar over the live twin: cameras, layer toggles, glow (popover). Clicks are sent as twin commands. */
-export function TwinToolbar({ state, send }: Props) {
+export function TwinToolbar({ state, selection, send }: Props) {
   const layers = state?.layers;
   const cam = state?.camera;
   // optimistic local values until the twin reports back
@@ -139,6 +141,8 @@ export function TwinToolbar({ state, send }: Props) {
       </div>
       <span className="tb-sep" />
       <LightControls lighting={state?.lighting} send={send} disabled={disabled} />
+      <span className="tb-sep" />
+      <IncidentMenu state={state} selection={selection} send={send} />
     </div>
   );
 }

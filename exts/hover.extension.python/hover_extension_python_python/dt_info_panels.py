@@ -92,9 +92,13 @@ TYPE_FIELDS = {
     "produce": [("Freshness", "freshness_percent"), ("Stock %", "stock_percent")],
 }
 
-# Temperatures drift but stay inside these ranges (deg C)
-TEMP_RANGE = {"wall_fridge": (2.0, 5.0), "fridge": (2.0, 5.0), "meat_fridge": (-2.0, 2.0), "vending": (4.0, 8.0),
-              "bakery": (18.0, 24.0)}
+# Normal temperature drift stays inside these ranges (deg C); incidents (dt_environment / store_env) can take a
+# fixture out of its range -> value shown in red. One source for the ranges: store_env.TEMP_RANGE.
+try:
+    from .store_env import TEMP_RANGE
+except ImportError:   # pasted into the Script Editor
+    TEMP_RANGE = {"wall_fridge": (2.0, 5.0), "fridge": (2.0, 5.0), "meat_fridge": (-2.0, 2.0), "vending": (4.0, 8.0),
+                  "bakery": (18.0, 24.0)}
 
 # Panel layout (pixels) - panel height is computed from these
 PAD = 12
@@ -151,6 +155,15 @@ def _wave(key, t, period):
 
 def _clamp(v, lo, hi):
     return max(lo, min(hi, v))
+
+
+def _environment():
+    """Running dt_environment (incident offsets), or None."""
+    try:
+        from . import dt_environment
+    except ImportError:   # pasted into the Script Editor
+        return None
+    return dt_environment.get()
 
 
 def _stock_color(pct):
@@ -786,6 +799,9 @@ class DTInfoPanels:
                     pass
             elif "intensity_lm" in e:
                 v["intensity"] = ("lm", e["intensity_lm"] * (1 + 0.02 * _wave(path + "i", t, 50)))
+        env = _environment()
+        if env is not None:   # incidents: fridge failure / door left open / AC failure (bakery)
+            env.apply_live(path, e, v)
         return v
 
     @staticmethod
@@ -828,6 +844,9 @@ class DTInfoPanels:
                 label.color = C_GREEN if values[key] == "OPEN" else C_MUTED
             elif key in ("stock_percent", "freshness_percent"):
                 label.color = _stock_color(values[key])
+            elif key == "temperature_c":
+                lo, hi = TEMP_RANGE.get(panel.entry["type"], (-50.0, 50.0))
+                label.color = C_TEXT if lo <= values[key] <= hi else C_RED
         if panel.bar_fill is not None and "stock_percent" in values:
             pct = values["stock_percent"]
             fill_w = max(1.0, panel.bar_full * pct / 100.0)
