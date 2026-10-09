@@ -21,17 +21,17 @@ const INFO: Record<IconName, { meaning: string; used: string; group: 'ui' | 'env
   bell: { group: 'ui', meaning: 'Alert sound on', used: 'Header' },
   bellOff: { group: 'ui', meaning: 'Alert sound muted', used: 'Header' },
   humidity: { group: 'environment', meaning: 'Relative humidity (drop with water level)', used: 'Humidity card / chart, humidity alert + toast' },
-  co2: { group: 'environment', meaning: 'CO₂ concentration (O=C=O molecule)', used: 'CO₂ card / chart, CO₂ alert + toast' },
+  co2: { group: 'environment', meaning: 'CO₂ concentration (letters C O ₂)', used: 'CO₂ card / chart, CO₂ alert + toast' },
   people: { group: 'environment', meaning: 'People in the store', used: 'Environment page header' },
   air: { group: 'environment', meaning: 'Store air in general (air streams)', used: 'Fallback for a store-air alert without a reading' },
   incident: { group: 'incident', meaning: 'Incident (warning beacon)', used: 'Incident toolbar button + menu head, Environment incident banner' },
-  fridgeFail: { group: 'incident', meaning: 'Fridge failure (cooling fails)', used: 'Incident menu, running incidents' },
+  fridgeFail: { group: 'incident', meaning: 'Fridge failure (fridge + warning mark)', used: 'Incident menu, running incidents' },
   doorOpen: { group: 'incident', meaning: 'Fridge door left open', used: 'Incident menu, running incidents, door-open alert + toast' },
   ventFail: { group: 'incident', meaning: 'Ventilation failure (fan off)', used: 'Incident menu, running incidents' },
   acFail: { group: 'incident', meaning: 'AC failure (cooling off)', used: 'Incident menu, running incidents' },
   lowStock: { group: 'alert', meaning: 'Low stock (box, level going down)', used: 'Low-stock alert' },
   tempAlert: { group: 'alert', meaning: 'Fixture temperature out of range (fridge / vending / bakery)', used: 'Temperature alert + toast' },
-  queue: { group: 'alert', meaning: 'Long checkout queue', used: 'Queue alert' },
+  queue: { group: 'alert', meaning: 'Long checkout queue (people one behind the other, moving to the front)', used: 'Queue alert' },
 };
 
 const GROUPS: { key: (typeof INFO)[IconName]['group']; title: string }[] = [
@@ -55,12 +55,33 @@ function Swatches({ name }: { name: IconName }) {
   );
 }
 
+/** #/icons?names=a,b: chosen icons at small sizes (14 / 16 / 20 px) in neutral / warn / crit on a panel - for
+ * enlarged legibility checks of screenshots. */
+function Legibility({ names }: { names: IconName[] }) {
+  const tones: IconTone[] = ['neutral', 'warn', 'crit'];
+  return (
+    <div className="ic-legibility">
+      {names.filter((n) => n in INFO).map((n) => (
+        <div key={n} className="ic-leg-row">
+          <code className="ic-leg-name">{n}</code>
+          {tones.map((t) => (
+            <span key={t} className="ic-leg-tone">
+              {[14, 16, 20].map((s) => <Icon key={s} name={n} size={s} tone={t} />)}
+            </span>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** Icon catalog (#/icons, not in the menu): every icon at 16 / 20 / 24 / 32 px in every tone, on the page
  * background and on a panel, plus next to text to check the baseline. */
 export function IconsPage() {
   // optional group filter for screenshots: #/icons?incident
   const only = window.location.hash.split('?')[1];
   const groups = GROUPS.filter((g) => !only || g.key === only);
+  if (only?.startsWith('names=')) return <Legibility names={only.slice(6).split(',') as IconName[]} />;
   return (
     <section className="panel page-panel icons-page">
       <header className="page-head">

@@ -33,10 +33,8 @@ const PATHS = {
   // ---- store environment (readings)
   /** relative humidity: drop with a water-level wave */
   humidity: 'M12 3C9.2 6.7 6 10.4 6 14.2a6 6 0 0 0 12 0C18 10.4 14.8 6.7 12 3zM8.7 15.3c1.1-.9 2.3-.9 3.3 0s2.2.9 3.3 0',
-  /** CO2: O=C=O molecule, drawn on the diagonal (two oxygen atoms double-bonded to a smaller carbon atom) */
-  co2: 'M2.1 18.7a3.2 3.2 0 1 0 6.4 0 3.2 3.2 0 1 0-6.4 0zM9.2 12a2.8 2.8 0 1 0 5.6 0 2.8 2.8 0 1 0-5.6 0z'
-    + 'M15.5 5.3a3.2 3.2 0 1 0 6.4 0 3.2 3.2 0 1 0-6.4 0zM8.33 17.65l2.95-2.95M6.35 15.67l2.95-2.95'
-    + 'M17.65 8.33l-2.95 2.95M15.67 6.35l-2.95 2.95',
+  /** CO2: the letters C O with a subscript 2 */
+  co2: 'M7.8 6.2A3.4 5 0 1 0 7.8 13.8M13.4 5a3.4 5 0 1 0 0 10 3.4 5 0 1 0 0-10zM18.4 15.4a1.6 1.6 0 1 1 2.9 .9L18.4 19.6h3.3',
   /** people in the store: two people, one behind the other */
   people: 'M9 11.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM3 20.5V19a4.5 4.5 0 0 1 4.5-4.5h3A4.5 4.5 0 0 1 15 19v1.5'
     + 'M15.5 4.9a3.2 3.2 0 0 1 0 6.2M18 14.7a4.5 4.5 0 0 1 3 4.3v1.5',
@@ -47,18 +45,16 @@ const PATHS = {
   /** generic incident: warning beacon / siren */
   incident: 'M7 17v-5a5 5 0 0 1 10 0v5M5 17h14v3.5H5zM9.8 12a2.2 2.2 0 0 1 2.2-2.2'
     + 'M12 2v2M4.9 4.9l1.4 1.4M19.1 4.9l-1.4 1.4M2 12h2M20 12h2',
-  /** fridge failure: fridge + lightning bolt */
-  fridgeFail: 'M5 2.5h8a1 1 0 0 1 1 1v17a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-17a1 1 0 0 1 1-1zM4 9.5h10M7 5.2v1.8M7 12.5v3.5'
-    + 'M20.5 3.5L17.3 10h4l-3.6 7.5',
-  /** door left open: cabinet with its door swung open */
-  doorOpen: 'M4 3h9v18H4zM4 9h9M4 15h9M13 3l7 2.6v12.8L13 21M15.6 11v2.6',
-  /** ventilation failure: fan (housing, hub, three blades) with a slash */
+  /** fridge failure: fridge + warning mark */
+  fridgeFail: 'M5 2h8a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM4 10h10M7 5v2M7 13v4M19.5 4v10M19.5 18.5v.5',
+  /** door left open: fridge body (as 'fridges') with its door swung open */
+  doorOpen: 'M6 2h8v20H6a1 1 0 0 1-1-1V3a1 1 0 0 1 1-1zM5 10h9M14 2l6 2.5v15L14 22M17.6 10.5v3',
+  /** ventilation failure: three-blade fan (no housing) with a slash */
   ventFail: {
     slash: true,
-    d: 'M12 21.5a9.5 9.5 0 1 0 0-19 9.5 9.5 0 0 0 0 19zM12 13.4a1.4 1.4 0 1 0 0-2.8 1.4 1.4 0 0 0 0 2.8z'
-      + 'M11.62 10.32C9.85 8.28 11.15 4.65 13.98 5.24C16.65 5.79 15.86 8.73 13.26 10.68'
-      + 'M13.64 12.51C16.3 12 18.79 14.94 16.86 17.09C15.05 19.13 12.91 16.98 12.51 13.75'
-      + 'M10.74 13.17C9.85 15.72 6.06 16.41 5.16 13.67C4.3 11.08 7.24 10.29 10.23 11.56',
+    d: 'M14.45 11.73C16.99 9.61 21.24 10.75 20.31 14.23C19.38 17.7 15.13 16.56 13.99 13.46'
+      + 'M11.01 14.26C11.58 17.52 8.46 20.63 5.92 18.08C3.37 15.54 6.48 12.42 9.74 12.99'
+      + 'M10.54 10.01C7.44 8.87 6.3 4.62 9.77 3.69C13.25 2.76 14.39 7.01 12.27 9.55',
   },
   /** AC (cooling) failure: snowflake with a slash */
   acFail: {
@@ -74,9 +70,12 @@ const PATHS = {
   lowStock: 'M3 9h11v11H3zM3 9l1.8-4h7.4L14 9M6.5 13h4M19 5v13M16.8 15.8L19 18l2.2-2.2',
   /** fixture temperature out of range: thermometer + exclamation mark */
   tempAlert: 'M7 14.5V4a2 2 0 1 1 4 0v10.5a4 4 0 1 1-4 0zM9 17.5v-6M18 4v9M18 17.5v.5',
-  /** long checkout queue: three people in a row on a queue line */
-  queue: 'M5 10.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM12 10.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM19 10.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4z'
-    + 'M2 16.5a3 3 0 0 1 6 0M9 16.5a3 3 0 0 1 6 0M16 16.5a3 3 0 0 1 6 0M2 20h20',
+  /** long checkout queue: three people in single file (front one whole, the ones behind partly hidden), arrow = the
+   * queue moves to the front (left) */
+  queue: 'M20.5 3.5H4M6 1.8L4 3.5l2 1.7'
+    + 'M7 13.6a2.8 2.8 0 1 0 0-5.6 2.8 2.8 0 0 0 0 5.6zM2.5 21v-.8a4.5 4.5 0 0 1 9 0v.8'
+    + 'M12.6 8.3a2.6 2.6 0 0 1 0 5M14 16.3a4.2 4.2 0 0 1 2.5 3.8V21'
+    + 'M17.6 8.6a2.4 2.4 0 0 1 0 4.6M19 16.4a3.8 3.8 0 0 1 2.3 3.6V21',
 } satisfies Record<string, IconDef>;
 
 export type IconName = keyof typeof PATHS;
