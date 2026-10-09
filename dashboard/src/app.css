@@ -549,7 +549,8 @@ button:focus-visible, input:focus-visible, video:focus-visible, a:focus-visible 
 .toast-show:hover { border-color: var(--accent); color: var(--accent); }
 /* An open menu / popover (incident menu, glow, lighting, active-alerts list) is never covered by toasts: they move
    to the left edge of the workspace while it is open (phones: hidden until it closes; the alerts stay in the lists). */
-body:has(.tb-popover, .alerts-pop) .toasts { right: auto; left: calc(var(--sidebar-w) + 14px); }
+/* while a menu / the alerts list is open, toasts wait (all sizes): they never cover the menu or the page under it */
+body:has(.tb-popover, .alerts-pop) .toasts { visibility: hidden; }
 @keyframes toast-in { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
 .sound-btn { color: var(--text-2); }
 .sound-btn.muted { color: var(--text-muted); }
@@ -583,6 +584,8 @@ body:has(.tb-popover, .alerts-pop) .toasts { right: auto; left: calc(var(--sideb
 .incident-reset {
   margin-top: 8px; width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; cursor: pointer;
   border-radius: var(--radius-sm); border: 1px solid var(--good); background: var(--good-soft); color: var(--text); font-size: var(--fs-xs); font-weight: 600;
+  /* stays visible at the bottom when the menu scrolls (opaque under the soft green) */
+  position: sticky; bottom: 0; background: linear-gradient(var(--good-soft), var(--good-soft)), var(--surface-1);
 }
 .incident-reset:disabled { opacity: 0.4; cursor: default; }
 
