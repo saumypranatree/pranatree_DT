@@ -75,6 +75,56 @@ class FitFocalTest(unittest.TestCase):
         self.assertTrue(15.0 < f < 40.0, f)
 
 
+SITE = camera_rig.SITE_BOX_FALLBACK          # parking lot base (cm): x -27..27 m, y -73..31 m
+BUILDING = camera_rig.BUILDING_BOX_FALLBACK  # store building: x -21..21 m, y -23..23 m, 9 m high
+
+
+def _view_xy(pose, p, aspect):
+    """World point -> normalised view coordinates (-1..1 inside the view horizontally / vertically)."""
+    c = pose.matrix.GetInverse().Transform(Gf.Vec3d(*p))
+    depth = -c[2]
+    half_w = pose.h_aperture / (2.0 * pose.focal_length)
+    return c[0] / depth / half_w, c[1] / depth / (half_w / aspect), depth
+
+
+class OverviewPoseTest(unittest.TestCase):
+    """Camera 3 default: high view from the front right over parking lot + building."""
+
+    def test_all_corners_inside_view(self):
+        for aspect in (16 / 9, 1.0, 9 / 16):
+            pose = camera_rig.overview_pose([SITE, BUILDING], aspect)
+            worst = 0.0
+            for p in camera_rig.box_corners([SITE, BUILDING]):
+                x, y, depth = _view_xy(pose, p, aspect)
+                self.assertGreater(depth, 0)
+                worst = max(worst, abs(x), abs(y))
+            self.assertLessEqual(worst, camera_rig.FIT_MARGIN + 1e-6, aspect)
+            self.assertGreater(worst, camera_rig.FIT_MARGIN - 0.01, aspect)   # and fills the view (fitted lens)
+
+    def test_high_front_right(self):
+        pose = camera_rig.overview_pose([SITE, BUILDING], 16 / 9)
+        eye, fwd = pose.position, pose.forward
+        self.assertGreater(eye[0], 0)                  # right = east (+X) seen from the entrance side
+        self.assertLess(eye[1], SITE[0][1])            # in front: south of the parking lot (entrance side, -Y)
+        self.assertGreater(eye[2], 50 * 100)           # high up (> 50 m)
+        self.assertLess(fwd[2], -0.5)                  # looking down ...
+        self.assertGreater(fwd[1], 0.5)                # ... towards the north (the store behind the lot)
+        self.assertAlmostEqual(math.degrees(math.asin(-fwd[2])), camera_rig.OVERVIEW_ELEVATION_DEG, places=3)
+        up = pose.matrix.TransformDir(Gf.Vec3d(0, 1, 0))
+        self.assertGreater(up[2], 0)                   # not rolled / upside down
+        self.assertAlmostEqual(pose.matrix.TransformDir(Gf.Vec3d(1, 0, 0))[2], 0.0, places=6)   # horizon level
+
+    def test_orbits_site_centre_on_the_floor(self):
+        pose = camera_rig.overview_pose([SITE, BUILDING])
+        self.assertAlmostEqual(pose.coi[0], 0.0, places=3)
+        self.assertAlmostEqual(pose.coi[1], (SITE[0][1] + SITE[1][1]) / 2, places=3)   # the lot encloses the building
+        self.assertAlmostEqual(pose.coi[2], SITE[0][2], places=3)
+
+    def test_needs_a_box(self):
+        with self.assertRaises(ValueError):
+            camera_rig.overview_pose([])
+
+
 class RigTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
@@ -128,6 +178,49 @@ class RigTest(unittest.TestCase):
         self.rig.saved["Camera 1"] = self.free
         self.rig.reset()
         self.assertTrue(self.rig.pose("Camera 1").same_as(CAM1))
+        self.assertEqual(CameraRig(self.path).saved, {})
+
+    def test_camera3_like_the_others(self):
+        cam3 = camera_rig.overview_pose([SITE, BUILDING])
+        self.rig.set_defaults(CAM1, CAM2, cam3)
+        self.assertIn("Camera 3", camera_rig.CAMERA_NAMES)
+        self.assertTrue(self.rig.request("Camera 3", self.free, 0.0))
+        first, _ = self.rig.update(0.0)
+        self.assertTrue(first.same_as(CAM1))           # from the free view: starts at Camera 1 (as Camera 2)
+        self.assertFalse(self.rig.request("Camera 1", self.free, 0.5))   # ignored while moving
+        last, t = self.run_glide(0.0)
+        self.assertTrue(last.same_as(cam3))
+        self.assertAlmostEqual(t, camera_rig.TRANSITION_S, delta=0.05)
+        self.assertEqual(self.rig.current, "Camera 3")
+        moved = Pose(look_at((500, -9000, 6000), (0, -2000, 0)))
+        self.assertTrue(self.rig.request("Camera 1", moved, t + 1))     # leaving Camera 3 remembers the move
+        self.assertTrue(self.rig.pose("Camera 3").same_as(moved))
+        self.rig.reset()
+        self.assertTrue(self.rig.pose("Camera 3").same_as(cam3))
+
+    def test_camera3_unknown_without_default(self):
+        self.assertFalse(self.rig.request("Camera 3", self.free, 0.0))   # defaults not computed yet
+
+    def test_save_view(self):
+        self.rig.set_defaults(CAM1, CAM2, camera_rig.overview_pose([SITE, BUILDING]))
+        view = Pose(look_at((100, -8000, 7000), (0, -2000, 0)), 30.0)
+        self.assertTrue(self.rig.save_view("Camera 3", view))
+        self.assertTrue(self.rig.pose("Camera 3").same_as(view))
+        self.assertEqual(self.rig.current, "Camera 3")
+        self.assertFalse(self.rig.request("Camera 3", view, 0.0))         # already there
+        again = CameraRig(self.path)                                     # written to cameras.json
+        self.assertTrue(again.saved["Camera 3"].same_as(view))
+        self.assertAlmostEqual(again.saved["Camera 3"].focal_length, 30.0)
+
+    def test_save_view_equal_to_default_is_still_saved(self):
+        self.assertTrue(self.rig.save_view("Camera 1", CAM1))
+        self.assertIn("Camera 1", CameraRig(self.path).saved)
+
+    def test_save_view_ignored(self):
+        self.assertFalse(self.rig.save_view("Camera 9", self.free))
+        self.assertFalse(self.rig.save_view("Camera 1", None))
+        self.rig.request("Camera 2", self.free, 0.0)                     # gliding
+        self.assertFalse(self.rig.save_view("Camera 1", self.free))
         self.assertEqual(CameraRig(self.path).saved, {})
 
     def test_bad_file_ignored(self):

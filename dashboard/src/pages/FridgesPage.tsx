@@ -1,28 +1,41 @@
 import { useMemo, useState } from 'react';
 import { ALERTS, type DtData, type FixtureLive, type TwinState } from '../twin/types';
 import { fmt, prettyName, TYPE_LABEL } from '../lib/names';
-import { fixturesOf, POWER_GROUPS } from '../lib/derived';
+import { fixturesOf, lightingPower, POWER_GROUPS, totalPower } from '../lib/derived';
 import { tempInRange, wallCabinets, type Cabinet, type DoorInfo, type Health } from '../lib/fixtures';
+import { HISTORY_WINDOW_MS } from '../hooks/useEnvHistory';
+import type { PowerSample } from '../hooks/usePowerHistory';
+import { LineChart } from '../components/LineChart';
+import { Icon } from '../components/Icon';
 
 interface Props {
   state: TwinState | null;
   data: DtData | null;
   selectedPath: string | null;
   onFocus: (path: string) => void;
+  powerHistory: PowerSample[];
 }
+
+const LIGHTING_COLOR = '#ffc001';   // brand yellow (lamps)
+const TOTAL_COLOR = '#6aa9ff';      // info blue
 
 const naturalSort = (a: [string, FixtureLive], b: [string, FixtureLive]) =>
   a[0].localeCompare(b[0], undefined, { numeric: true });
 
 const HEALTH_TEXT: Record<Health, string> = { ok: 'OK', warn: 'Warning', crit: 'Warning' };
 
-/** Wall-fridge cabinets (5 doors each), the other fridges / vending and power per group. */
-export function FridgesPage({ state, data, selectedPath, onFocus }: Props) {
+/** Wall-fridge cabinets (5 doors each), the other fridges / vending, power per group, store lighting + 30-minute
+ * power chart. */
+export function FridgesPage({ state, data, selectedPath, onFocus, powerHistory }: Props) {
   const cabinets = useMemo(() => wallCabinets(state, data), [state, data]);
   const units = useMemo(() => (state ? fixturesOf(state, ['meat_fridge', 'fridge', 'vending']).sort(naturalSort) : []), [state]);
   const groups = useMemo(() => {
     if (!state) return [];
     return POWER_GROUPS.map((g) => {
+      // lights: every lamp on the store-lights dimmer (the light-grid fixture is one of them)
+      if (g.types.includes('light') && state.store_lights) {
+        return { ...g, title: 'Store lights', count: state.store_lights.lamps, watts: state.store_lights.power_w };
+      }
       const fx = fixturesOf(state, g.types).filter(([, f]) => f.power_w != null);
       return { ...g, count: fx.length, watts: fx.reduce((s, [, f]) => s + f.power_w!, 0) };
     }).filter((g) => g.count > 0);
@@ -57,7 +70,9 @@ export function FridgesPage({ state, data, selectedPath, onFocus }: Props) {
           {units.map(([path, f]) => <UnitCard key={path} path={path} f={f} active={selectedPath === path} onFocus={onFocus} />)}
         </div>
 
-        <h3 className="subhead">Power by group</h3>
+        {state?.store_lights && <LightingSection state={state} history={powerHistory} />}
+
+        <h3 className="subhead">Power by group {state && <span className="subhead-note">total {fmt.watts(totalPower(state))}</span>}</h3>
         <div className="power-grid">
           {groups.map((g) => (
             <div key={g.title} className="power-item">
@@ -158,5 +173,58 @@ function UnitCard({ path, f, active, onFocus }: { path: string; f: FixtureLive; 
         <span>{fmt.watts(f.power_w)}</span>
       </span>
     </button>
+  );
+}
+
+function LightingSection({ state, history }: { state: TwinState; history: PowerSample[] }) {
+  const sl = state.store_lights!;
+  const on = sl.level_pct > 0;
+  const total = totalPower(state);
+  const light = lightingPower(state);
+  const lightPts = history.map((p) => ({ ts: p.ts, v: p.lighting_w }));
+  const totalPts = history.map((p) => ({ ts: p.ts, v: p.total_w / 1000 }));
+  return (
+    <>
+      <h3 className="subhead">
+        Lighting <span className="subhead-note">dim from the twin toolbar (lamp button) · placeholder lamp ratings</span>
+      </h3>
+      <div className="lighting-row">
+        <div className={`lighting-card ${on ? '' : 'off'}`}>
+          <div className="lighting-card-label"><Icon name="lamp" size={18} tone={on ? 'brand' : 'neutral'} />Store lights</div>
+          <div className="lighting-level">
+            {on ? Math.round(sl.level_pct) : 'Off'}{on && <span className="kpi-unit">%</span>}
+          </div>
+          <div className="bar-track lighting-bar" aria-hidden="true">
+            <div className="bar-fill tone-accent" style={{ width: `${sl.level_pct}%` }} />
+          </div>
+          <dl className="lighting-stats">
+            <div><dt>Lamps on</dt><dd>{sl.lamps_on} / {sl.lamps}</dd></div>
+            <div><dt>Light</dt><dd>{fmt.int(sl.lumen)} lm</dd></div>
+            <div><dt>Power now</dt><dd>{fmt.watts(sl.power_w)}</dd></div>
+          </dl>
+          <div className="lighting-foot">
+            {fmt.int(sl.rated_w_per_lamp)} W per lamp · {total > 0 ? Math.round((light / total) * 100) : 0} % of total power
+          </div>
+        </div>
+        <div className="env-charts">
+          <div className="env-chart">
+            <div className="env-chart-head">
+              <span className="env-chart-label"><Icon name="lamp" size={16} tone="neutral" />Lighting power · 30 min</span>
+              <b style={{ color: LIGHTING_COLOR }}>{fmt.watts(light)}</b>
+            </div>
+            <LineChart points={lightPts} windowMs={HISTORY_WINDOW_MS} color={LIGHTING_COLOR} unit="W" decimals={0}
+              lines={[]} height={110} label="Lighting power in watts, last 30 minutes" />
+          </div>
+          <div className="env-chart">
+            <div className="env-chart-head">
+              <span className="env-chart-label">Total power · 30 min</span>
+              <b style={{ color: TOTAL_COLOR }}>{fmt.watts(total)}</b>
+            </div>
+            <LineChart points={totalPts} windowMs={HISTORY_WINDOW_MS} color={TOTAL_COLOR} unit="kW" decimals={2}
+              lines={[]} height={110} label="Total power in kilowatts, last 30 minutes" />
+          </div>
+        </div>
+      </div>
+    </>
   );
 }

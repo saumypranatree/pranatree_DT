@@ -29,6 +29,10 @@ const PATHS = {
   climate: 'M10 14.5V4a2 2 0 1 1 4 0v10.5a4 4 0 1 1-4 0zM12 17.5v-6M17 5h3M17 9h3M17 13h2',
   bell: 'M6 16V11a6 6 0 1 1 12 0v5l2 2H4zM10 21h4',
   bellOff: 'M6 16V11a6 6 0 0 1 9.5-4.9M18 11v5l2 2H4M10 21h4M3 3l18 18',
+  /** store lights: pendant ceiling lamp (cord, shade, bulb) with light falling down */
+  lamp: 'M12 2v5M5.5 13.5a6.5 6.5 0 0 1 13 0zM10 13.5a2 2 0 0 0 4 0M12 18.5v3M7.6 17.6l-1.5 2.6M16.4 17.6l1.5 2.6',
+  /** save the current view as a camera: camera body with a plus */
+  cameraSave: 'M2 9h3l1.8-2.7h4.4L13 9h3v11H2zM9 17.7a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM19.5 2.5v6M16.5 5.5h6',
 
   // ---- store environment (readings)
   /** relative humidity: drop with a water-level wave */

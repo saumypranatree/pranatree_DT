@@ -5,6 +5,7 @@ import { useHashRoute, type Route } from './hooks/useHashRoute';
 import { computeAlerts, type TwinAlert } from './lib/alerts';
 import { unlockAudioOnGesture } from './lib/sound';
 import { useEnvHistory } from './hooks/useEnvHistory';
+import { usePowerHistory } from './hooks/usePowerHistory';
 import { AlertToasts } from './components/AlertToasts';
 import { EnvironmentPage } from './pages/EnvironmentPage';
 import { Header } from './components/Header';
@@ -43,6 +44,7 @@ export default function App() {
   const [route, navigate] = useHashRoute();
   const alerts = useMemo(() => computeAlerts(state), [state]);
   const envHistory = useEnvHistory(state);
+  const powerHistory = usePowerHistory(state);
   const focus = useCallback((path: string) => send({ cmd: 'focus', path }), [send]);
   // alert "Show": fly to the fixture, or open the Environment page for a store-wide reading
   const showAlert = useCallback((a: TwinAlert) => (a.path ? focus(a.path) : navigate('environment')), [focus, navigate]);
@@ -85,7 +87,7 @@ export default function App() {
   let content: ReactNode;
   switch (route) {
     case 'shelves': content = <ShelvesPage state={state} data={data} selectedPath={selectedPath} onFocus={focus} />; break;
-    case 'fridges': content = <FridgesPage state={state} data={data} selectedPath={selectedPath} onFocus={focus} />; break;
+    case 'fridges': content = <FridgesPage state={state} data={data} selectedPath={selectedPath} onFocus={focus} powerHistory={powerHistory} />; break;
     case 'environment': content = <EnvironmentPage state={state} data={data} history={envHistory} selectedPath={selectedPath} onFocus={focus} />; break;
     case 'checkouts': content = <CheckoutsPage state={state} selectedPath={selectedPath} onFocus={focus} />; break;
     case 'zones': content = <ZonesPage state={state} onFocus={focus} />; break;

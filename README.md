@@ -45,7 +45,8 @@ from another machine. The web client was generated with NVIDIA's `npx @nvidia/cr
 ```
 exts/hover.extension.python/   the Isaac Sim extension (config/extension.toml, python module, docs)
 data/dt_data.json              placeholder data, keyed by prim path (hot-reloaded when saved)
-data/cameras.json              camera views remembered by the Store Insights camera buttons (created on first use)
+data/cameras.json              camera views (Camera 1 / 2 / 3) remembered by the camera buttons or saved from the dashboard
+data/store_lights.json         last store-lights dimmer level (per user, not in version control; created on first use)
 stage/                         the USD stage - NOT in git, downloaded by scripts/get_stage.sh
 scripts/run.sh                 start Isaac Sim with the extension
 scripts/start_all.sh           start twin + dashboard with one command (stop_all.sh stops them)

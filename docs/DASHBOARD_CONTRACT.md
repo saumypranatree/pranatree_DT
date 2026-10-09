@@ -21,7 +21,7 @@ Envelope both ways: `{ "event_type": <string>, "payload": <object> }`.
 | `dtSelection` | Kit -> web | `TwinSelection` | selection in the twin changed |
 | `dtCommand` | web -> Kit | `TwinCommand` | user action in the dashboard |
 
-Commands: `focus` (glide camera to the object, select it), `select`, `camera` (Camera 1 / Camera 2), `reset_cameras`,
+Commands: `focus` (glide camera to the object, select it), `select`, `camera` (Camera 1 / 2 / 3), `save_camera`, `store_lights`, `reset_cameras`,
 `layer` (heatmap / customers / aisles / roof on/off; roof = the store's glass ceiling), `glow`, `light` (sun on/off, intensity, elevation, azimuth, renderer shadows on/off - partial updates;
 state field `lighting`), `incident` (simulated demo incident: `fridge_failure` / `door_open` with an optional fridge or
 door `target` - null = random -, `ventilation_failure`, `ac_failure`, or `reset`).
@@ -34,7 +34,9 @@ one dimmer (`store_lights` command, 0-100 %, remembered across restarts). Power 
 while level > 0, else 0 (placeholders: 60 W and 1200 lm per lamp, `STORE_LIGHTS` in types.ts). The light-grid fixture's
 `power_w` in `fixtures` follows the dimmer too (for its own card). Rule against double counting:
 **Total power = sum of `fixtures[*].power_w` for every fixture whose type is NOT `light` + `store_lights.power_w`**
-(store_lights.power_w already includes the light grid).
+(store_lights.power_w already includes the light grid). `store_lights.history` (30 min, 5 s steps) comes only in the
+first state after a viewer connects, like `environment.history`; `t_s` = time of each sample relative to that state in
+seconds (<= 0, oldest first), `total_w` = non-light fixtures + lighting at that time.
 
 State field `environment` (extension >= 1.15, SIMULATED until real sensors exist - `dt_environment.py` / `store_env.py`):
 store air `air_temp_c`, `humidity_pct`, `co2_ppm` (one store sensor; CO2 follows the people in the store), `people`,

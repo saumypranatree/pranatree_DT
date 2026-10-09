@@ -166,6 +166,15 @@ def _environment():
     return dt_environment.get()
 
 
+def _store_lights():
+    """Running store-lights dimmer (dt_store_lights), or None."""
+    try:
+        from . import dt_store_lights
+    except ImportError:   # pasted into the Script Editor
+        return None
+    return dt_store_lights.get()
+
+
 def _stock_color(pct):
     if pct >= 60:
         return C_GREEN
@@ -802,6 +811,9 @@ class DTInfoPanels:
         env = _environment()
         if env is not None:   # incidents: fridge failure / door left open / AC failure (bakery)
             env.apply_live(path, e, v)
+        lights = _store_lights() if kind == "light" else None
+        if lights is not None:   # store lights dimmer: lamp power / light-grid lumen follow it
+            lights.apply_live(path, e, v)
         return v
 
     @staticmethod

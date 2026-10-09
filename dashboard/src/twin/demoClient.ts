@@ -3,10 +3,13 @@
  * (slow drift like the twin's placeholder values, a simple shopper / checkout model). Seeded -> repeatable.
  * Commands update TwinState.layers / camera; focus / select emit a TwinSelection. Store air + fixture temperature
  * incidents come from envSim.ts (same model as the twin): nothing goes out of range until an incident is started.
+ * Store lights dimmer + lighting power history come from lightsSim.ts (same model as store_lights.py); cameras:
+ * Camera 1 / 2 / 3, save_camera just marks that camera as shown.
  */
 import type { TwinClient, Unsubscribe } from './TwinClient';
 import { ALERTS, LIGHT_LIMITS } from './types';
 import { EnvSim } from './envSim';
+import { LightsSim } from './lightsSim';
 import type {
   TwinLighting,
   AisleStat, CheckoutStat, DtData, FixtureLive, TwinCommand, TwinSelection, TwinState, TwinStatus,
@@ -74,6 +77,8 @@ export class DemoClient implements TwinClient {
   private lastState: TwinState | null = null;
   private env: EnvSim | null = null;
   private envHistory = true;     // first state carries the environment history (as the twin does on connect)
+  private lights = new LightsSim();
+  private lightsHistory = true;  // same for the store-lights power history
   private stopped = false;
 
   constructor(private dataUrl = '/data/dt_data.json') {}
@@ -134,6 +139,15 @@ export class DemoClient implements TwinClient {
       case 'camera':
         this.camera = { current: command.name, moving: true };
         this.moveTicks = 2;
+        break;
+      case 'save_camera':
+        // the twin stores the view on screen as this camera; nothing moves
+        this.camera = { current: command.name, moving: false };
+        this.moveTicks = 0;
+        break;
+      case 'store_lights':
+        this.lights.setLevel(command.level_pct);
+        this.syncLightFixtures();
         break;
       case 'reset_cameras':
         this.camera = { current: 'Camera 1', moving: true };
@@ -206,6 +220,28 @@ export class DemoClient implements TwinClient {
     this.visitsTotal = Math.round((ZONES.reduce((s, z) => s + z.rate, 0) * START_SIM_S) / 3600);
     this.env = new EnvSim(data.objects ?? {}, this.rand);
     this.env.prefill(0, 1800);   // 30 minutes of history for the chart
+
+    // store lights: ratings from dt_data.json light_defaults (as the twin), 30 minutes of power history
+    const defaults = (data as { light_defaults?: { power_w?: number; intensity_lm?: number } }).light_defaults;
+    if (defaults?.power_w != null && Number.isFinite(defaults.power_w)) this.lights.ratedW = defaults.power_w;
+    if (defaults?.intensity_lm != null && Number.isFinite(defaults.intensity_lm)) this.lights.lumenPerLamp = defaults.intensity_lm;
+    const base = this.otherPowerW();
+    this.lights.prefill(0, 1800, (t) => base * (1 + 0.012 * Math.sin(t / 97) + 0.006 * Math.sin(t / 23)));
+    this.syncLightFixtures();
+  }
+
+  /** Power of every fixture that is not a light (Total power = this + store_lights.power_w). */
+  private otherPowerW() {
+    let w = 0;
+    for (const f of this.fixtures.values()) if (f.live.type !== 'light' && f.live.power_w != null) w += f.live.power_w;
+    return w;
+  }
+
+  /** The light-grid fixture's power follows the dimmer (one lamp's power now), as in the twin. */
+  private syncLightFixtures() {
+    for (const f of this.fixtures.values()) {
+      if (f.live.type === 'light' && f.live.power_w != null) f.live.power_w = Math.round(this.lights.lampPowerW * 10) / 10;
+    }
   }
 
   private step() {
@@ -226,7 +262,7 @@ export class DemoClient implements TwinClient {
         L.temperature_c = Math.round(((range ? clamp(drifted, range[0], range[1]) : drifted) + hot) * 100) / 100;
       }
       if (L.door_status != null) L.door_status = env.doorStatus(path, f.baseDoor) ?? L.door_status;
-      if (L.power_w != null && f.basePower != null) {
+      if (L.power_w != null && f.basePower != null && L.type !== 'light') {
         const boost = hot > 0.5 && L.type !== 'bakery' ? 1.18 : 1;   // compressor working hard
         L.power_w = Math.round(f.basePower * boost * (0.96 + r() * 0.08));
       }
@@ -267,6 +303,8 @@ export class DemoClient implements TwinClient {
     }
 
     if (this.moveTicks > 0 && --this.moveTicks === 0) this.camera = { ...this.camera, moving: false };
+    this.syncLightFixtures();
+    this.lights.sample(t, this.otherPowerW());
 
     this.emitState(this.buildState());
   }
@@ -306,6 +344,7 @@ export class DemoClient implements TwinClient {
       lighting: { ...this.lighting },
       perf: { render_fps: null, longest_stall_ms: null, profile: 'demo' },
       environment: this.envState(),
+      store_lights: this.lightsState(),
     };
   }
 
@@ -313,6 +352,12 @@ export class DemoClient implements TwinClient {
     if (!this.env) return undefined;
     const st = this.env.state(this.tick, this.envHistory);
     this.envHistory = false;
+    return st;
+  }
+
+  private lightsState() {
+    const st = this.lights.state(this.tick, this.lightsHistory);
+    this.lightsHistory = false;
     return st;
   }
 

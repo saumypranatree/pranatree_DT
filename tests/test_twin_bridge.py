@@ -151,12 +151,49 @@ class CommandTest(unittest.TestCase):
     def test_invalid(self):
         bad = [None, [], {}, {"cmd": "explode"}, {"cmd": "focus"}, {"cmd": "focus", "path": "Root/x"},
                {"cmd": "focus", "path": "/Root/x;rm"}, {"cmd": "focus", "path": "/Root/../x"},
-               {"cmd": "select", "path": 3}, {"cmd": "camera", "name": "Camera 3"},
+               {"cmd": "select", "path": 3}, {"cmd": "camera", "name": "Camera 4"},
                {"cmd": "layer", "layer": "walls", "on": True}, {"cmd": "layer", "layer": "heatmap", "on": "yes"},
                {"cmd": "glow", "value": "bright"}, {"cmd": "glow", "value": float("nan")}, {"cmd": "glow", "value": True}]
         for cmd in bad:
             with self.assertRaises(ValueError, msg=repr(cmd)):
                 tb.validate_command(cmd)
+
+
+class CameraAndDimmerCommandTest(unittest.TestCase):
+    def test_cameras(self):
+        self.assertEqual(tb.CAMERA_NAMES, camera_rig.CAMERA_NAMES)
+        for name in ("Camera 1", "Camera 2", "Camera 3"):
+            self.assertEqual(tb.validate_command({"cmd": "camera", "name": name}), {"cmd": "camera", "name": name})
+            self.assertEqual(tb.validate_command({"cmd": "save_camera", "name": name}),
+                             {"cmd": "save_camera", "name": name})
+        for bad in ({"cmd": "save_camera"}, {"cmd": "save_camera", "name": "Camera 4"},
+                    {"cmd": "save_camera", "name": 3}):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                tb.validate_command(bad)
+
+    def test_store_lights(self):
+        v = tb.validate_command
+        self.assertEqual(v({"cmd": "store_lights", "level_pct": 30}), {"cmd": "store_lights", "level_pct": 30.0})
+        self.assertEqual(v({"cmd": "store_lights", "level_pct": 140}), {"cmd": "store_lights", "level_pct": 100.0})
+        self.assertEqual(v({"cmd": "store_lights", "level_pct": -2.5}), {"cmd": "store_lights", "level_pct": 0.0})
+        for bad in ({"cmd": "store_lights"}, {"cmd": "store_lights", "level_pct": "dim"},
+                    {"cmd": "store_lights", "level_pct": True}, {"cmd": "store_lights", "level_pct": float("inf")}):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                v(bad)
+
+    def test_state_store_lights(self):
+        import store_lights
+
+        m = store_lights.StoreLights(lamps=28, level=30)
+        m.sample(0.0, 19220.0)
+        st = tb.build_state(None, [], OBJECTS, {}, "usd", 0.0, None, False, {}, {},
+                            store_lights=m.state(3.0, with_history=True))
+        sl = st["store_lights"]
+        self.assertEqual((sl["level_pct"], sl["lamps"], sl["lamps_on"], sl["power_w"], sl["lumen"]),
+                         (30.0, 28, 28, 562.8, 10080))
+        self.assertEqual(sl["history"], {"t_s": [-3.0], "lighting_w": [562.8], "total_w": [19782.8]})
+        json.dumps(st, allow_nan=False)
+        self.assertNotIn("store_lights", tb.build_state(None, [], OBJECTS, {}, "usd", 0.0, None, False, {}, {}))
 
 
 class LightCommandTest(unittest.TestCase):

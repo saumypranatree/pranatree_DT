@@ -1,5 +1,29 @@
 # Changelog
 
+## [1.16.0] - 2026-10-09
+### Added
+- Camera 3 (parking lot + store): default = high view from the front right (south-east, 150 deg compass, 38 deg down)
+  at the centre of /Root/SM_ParkingLot_Base + /Root/SM_SMBuilding, distance so both boxes fit a 24 mm lens, then the
+  lens fitted to the viewport (`camera_rig.overview_pose` + `fit_focal`, 92 % fill; 16:9 -> eye ~(81, -162, 131) m,
+  22.1 mm). Same behaviour as Camera 1 / 2 (1.5 s glide, clicks ignored while moving, moves remembered, Reset cameras).
+  Store Insights gets a "Camera 3" button.
+- dtCommand `save_camera {name}`: the view on screen becomes that camera's pose (data/cameras.json,
+  `CameraRig.save_view`, ignored while gliding). Dashboard: "Cam 3" button + camera menu ("Save current view as
+  Cam 1 / 2 / 3", each with a confirmation).
+- Store lights dimmer (`store_lights.py` pure model + USD helpers, `dt_store_lights.py` Kit side, setting
+  `store_lights_enabled`): dtCommand `store_lights {level_pct}` scales the intensity of every USD lamp (27 SphereLights;
+  sky dome and sun excluded) in the SESSION layer relative to the authored value (100 % = no override; removed when the
+  extension stops). The level is remembered in data/store_lights.json (per user, ignored by version control).
+  Lamps = USD lamps + light grid /Root/SM_Light02 = 28; power = 28 x 60 W x (0.05 + 0.95 x level) while on
+  (100 % 1680 W, 30 % 562.8 W, 0 % 0 W), lumen = 28 x 1200 lm x level. TwinState `store_lights` (+ 30-minute power
+  history, 5 s steps, in the first state after a viewer connects). Light fixtures in the info panels /
+  TwinState.fixtures follow the dimmer (power per lamp, light-grid lumen); USD lamp panels show the dimmed intensity.
+- Dashboard: "Store lights" dimmer popover (lamp icon, presets, watts / lumen / lamps on), Total power = non-light
+  fixtures + store_lights.power_w, Lighting card + 30-minute lighting / total power charts on the Fridges page;
+  `?demo` simulates all of it (lightsSim.ts). New icons `lamp`, `cameraSave`.
+### Not yet
+- The light grid's emissive material (Unreal material with an emissive texture) is not dimmed.
+
 ## [1.15.0] - 2026-10-08
 ### Added
 - Store environment (SIMULATED placeholder data until real sensors are connected): `store_env.py` (pure Python, unit

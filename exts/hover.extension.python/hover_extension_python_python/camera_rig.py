@@ -1,13 +1,16 @@
-"""Two saved camera views with a smooth glide between them. Pure pxr (Gf) + json - no omni / Kit imports,
+"""Three saved camera views with a smooth glide between them. Pure pxr (Gf) + json - no omni / Kit imports,
 so it is unit tested without Isaac Sim (tests/test_camera_rig.py); dt_heatmap.py does the Kit side.
 
     Camera 1 = /Root/Camera of the stage (its pose + lens are read, the prim itself is never moved)
     Camera 2 = top-down view 93.6 m above the store, lens fitted so the whole building fills the viewport
+    Camera 3 = high view from the front right (south-east) over the parking lot and the store (overview_pose),
+               lens fitted so the parking lot + building fill the viewport
 
 The viewport always looks through Kit's own perspective camera; a camera button glides that camera
 (position, rotation, lens) to the saved view in TRANSITION_S seconds with an ease-in-out curve.
 The view you leave is remembered as that camera's new pose (data/cameras.json); "Reset cameras" forgets
 them. From the free view (no camera chosen yet) a glide always starts at Camera 1, as agreed.
+"Save current view as Camera N" (dashboard save_camera) stores what is on screen as that camera's pose.
 """
 
 import json
@@ -16,7 +19,7 @@ import os
 
 from pxr import Gf
 
-CAMERA_NAMES = ("Camera 1", "Camera 2")
+CAMERA_NAMES = ("Camera 1", "Camera 2", "Camera 3")
 TRANSITION_S = 1.5
 FIT_MARGIN = 0.92             # Camera 2 lens: building fills 92 % of the view
 
@@ -121,6 +124,53 @@ def fit_focal(matrix, h_aperture, aspect, points, margin=FIT_MARGIN):
     return margin * min(h_aperture / (2.0 * sx), v_aperture / (2.0 * sy))
 
 
+# Camera 3 default: looks at the centre of parking lot + building from the front right (compass direction of the
+# camera seen from the site centre, clockwise from +Y = north; 180 = south = entrance side, 90 = east), from high up
+OVERVIEW_AZIMUTH_DEG = 150.0
+OVERVIEW_ELEVATION_DEG = 38.0
+OVERVIEW_REF_FOCAL = 24.0     # distance: the site fits a 24 mm lens (fill 1.0); the lens is then fitted (fit_focal)
+# Used when the stage has neither prim: /Root/SM_ParkingLot_Base and /Root/SM_SMBuilding of the store stage (cm)
+SITE_BOX_FALLBACK = ((-2745.0, -7322.5, -12.0), (2745.0, 3117.5, -12.0))
+BUILDING_BOX_FALLBACK = ((-2075.0, -2342.5, 0.0), (2075.0, 2342.5, 900.0))
+
+
+def box_corners(boxes):
+    """8 corners of every (min, max) box."""
+    return [(x, y, z) for lo, hi in boxes for x in (lo[0], hi[0]) for y in (lo[1], hi[1]) for z in (lo[2], hi[2])]
+
+
+def overview_pose(boxes, aspect=16.0 / 9.0, azimuth_deg=OVERVIEW_AZIMUTH_DEG, elevation_deg=OVERVIEW_ELEVATION_DEG,
+                  h_aperture=DEFAULT_H_APERTURE, ref_focal=OVERVIEW_REF_FOCAL, margin=FIT_MARGIN):
+    """Camera 3 default: a high view of all `boxes` (world (min, max) pairs, e.g. parking lot + building; Z-up).
+    The camera looks at the centre of their union from `azimuth_deg` (compass direction from that centre to the
+    camera, clockwise from +Y) and `elevation_deg` above the horizon, at the smallest distance at which every
+    corner fits a `ref_focal` lens; then the lens is fitted to the viewport aspect (fit_focal) so the boxes fill
+    `margin` of the view. Returns a Pose orbiting around the centre of the union (on its floor)."""
+    boxes = [(Gf.Vec3d(*lo), Gf.Vec3d(*hi)) for lo, hi in boxes]
+    if not boxes:
+        raise ValueError("overview_pose: no boxes")
+    lo = Gf.Vec3d(*(min(b[0][k] for b in boxes) for k in range(3)))
+    hi = Gf.Vec3d(*(max(b[1][k] for b in boxes) for k in range(3)))
+    c = (lo + hi) * 0.5
+    up = Gf.Vec3d(0, 0, 1)
+    az, el = math.radians(azimuth_deg), math.radians(elevation_deg)
+    to_eye = Gf.Vec3d(math.sin(az) * math.cos(el), math.cos(az) * math.cos(el), math.sin(el))
+    fwd = -to_eye
+    right = Gf.Cross(fwd, up).GetNormalized()
+    cam_up = Gf.Cross(right, fwd).GetNormalized()
+    tan_h = h_aperture / (2.0 * ref_focal)
+    tan_v = tan_h / max(aspect, 1e-6)
+    corners = box_corners(boxes)
+    dist = 0.0
+    for p in corners:
+        d = Gf.Vec3d(*p) - c
+        dist = max(dist, max(abs(Gf.Dot(d, right)) / tan_h, abs(Gf.Dot(d, cam_up)) / tan_v) - Gf.Dot(d, fwd))
+    eye = c + to_eye * dist
+    matrix = Gf.Matrix4d(1.0).SetLookAt(eye, c, up).GetInverse()
+    focal = fit_focal(matrix, h_aperture, aspect, corners, margin)
+    return Pose(matrix, focal, h_aperture, Gf.Vec3d(c[0], c[1], lo[2]))
+
+
 FOCUS_ELEVATION_DEG = 50.0    # focus view (dashboard "focus" command): looks down at the object at this angle
 FOCUS_FILL = 0.7              # ... and the object's bounding box fills 70 % of the view
 
@@ -187,8 +237,10 @@ class CameraRig:
         self._free_from_view = False       # free view reached by a focus glide: next glide starts from the view
 
     # ---------------------------------------------------------------- poses
-    def set_defaults(self, camera1, camera2):
+    def set_defaults(self, camera1, camera2, camera3=None):
         self.defaults = {"Camera 1": camera1, "Camera 2": camera2}
+        if camera3 is not None:
+            self.defaults["Camera 3"] = camera3
 
     def pose(self, name):
         return self.saved.get(name) or self.defaults.get(name)
@@ -211,7 +263,7 @@ class CameraRig:
         elif name == "Camera 1" or (self._free_from_view and view is not None):
             start = view                   # free view -> Camera 1 (or after a focus): glide from what is on screen
         else:
-            start = self.pose("Camera 1")  # free view -> Camera 2: always starts at Camera 1 (agreed)
+            start = self.pose("Camera 1")  # free view -> Camera 2 / 3: always starts at Camera 1 (agreed)
         self._glide = (start, self.pose(name), now, name)
         self._free_from_view = False
         return True
@@ -237,6 +289,18 @@ class CameraRig:
         if view is not None and not (self.pose(name) and self.pose(name).same_as(view)):
             self.saved[name] = view
             self._save()
+
+    def save_view(self, name, view):
+        """Dashboard "Save current view as <name>": the view on screen becomes that camera's pose (written to
+        cameras.json, also when it equals the default) and the view counts as showing that camera. Ignored (False)
+        while a glide runs, for an unknown camera or without a view."""
+        if self.busy or name not in CAMERA_NAMES or view is None:
+            return False
+        self.saved[name] = view
+        self._save()
+        self.current = name
+        self._free_from_view = False
+        return True
 
     def reset(self):
         """Forget every remembered view; the next glide goes to the default poses."""

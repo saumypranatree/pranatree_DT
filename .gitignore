@@ -24,3 +24,7 @@ logs/
 
 # Claude Code agent worktrees
 .claude/
+
+# Per-user state written by the running extension
+data/store_lights.json
+data/store_lights.json.tmp

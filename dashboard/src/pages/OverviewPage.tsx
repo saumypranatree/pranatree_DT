@@ -37,7 +37,11 @@ export function OverviewPage({ state, alerts, onShowAlert, navigate }: Props) {
         sub={state ? (low ? `${low} shel${low > 1 ? 'ves' : 'f'} low` : 'no shelf low') : '-'} tone={stock != null && stock < 40 ? 'warn' : undefined}
         onClick={() => navigate('shelves')}
       />
-      <Kpi label="Total power" value={state ? fmt.dec(totalPower(state) / 1000, 1) : '-'} unit="kW" sub="fridges, vending, lights" onClick={() => navigate('fridges')} />
+      <Kpi
+        label="Total power" value={state ? fmt.dec(totalPower(state) / 1000, 1) : '-'} unit="kW"
+        sub={state?.store_lights ? `lights ${fmt.watts(state.store_lights.power_w)} · ${state.store_lights.level_pct ? `${Math.round(state.store_lights.level_pct)} %` : 'off'}` : 'fridges, vending, lights'}
+        onClick={() => navigate('fridges')}
+      />
       <ClimateKpi state={state} onClick={() => navigate('environment')} />
       <AlertsKpi alerts={alerts} ready={state != null} crit={crit} onShow={onShowAlert} />
       <Kpi label="Avg time in store" value={fmt.dec(s?.avg_time_in_store_min)} unit="min" sub="per visit" onClick={() => navigate('zones')} />

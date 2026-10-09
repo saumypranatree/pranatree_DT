@@ -522,6 +522,60 @@ button:focus-visible, input:focus-visible, video:focus-visible, a:focus-visible 
 .light-hint { margin-left: 6px; color: var(--text-muted); font-size: var(--fs-xs); }
 .light-compass { display: flex; justify-content: space-between; color: var(--text-muted); font-size: var(--fs-xs); margin-top: -2px; }
 
+/* Store lights popover (TwinToolbar > StoreLightsControl) */
+.lights-pop { width: 270px; }
+.lights-presets { display: flex; gap: 4px; margin-top: 8px; }
+.lights-preset {
+  flex: 1; height: 26px; cursor: pointer; border-radius: var(--radius-sm); border: 1px solid var(--border-strong);
+  background: var(--surface-2); color: var(--text-2); font-size: var(--fs-xs); font-weight: 600;
+}
+.lights-preset:hover { border-color: var(--accent); color: var(--text); }
+.lights-preset.on { background: var(--accent); border-color: var(--accent); color: var(--text-on-accent); }
+.lights-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 10px 0 0; }
+.lights-stats div { background: var(--surface-2); border-radius: var(--radius-sm); padding: 4px 7px; min-width: 0; }
+.lights-stats dt { font-size: 0.68rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.lights-stats dd { margin: 0; font-family: var(--font-head); font-weight: 700; font-size: 0.98rem; white-space: nowrap; }
+.lights-note { margin-top: 7px; font-size: var(--fs-xs); color: var(--text-muted); }
+
+/* Camera menu (TwinToolbar > CameraMenu): opens to the right of its button (the camera group is on the left) */
+.cam-pop { width: 270px; left: -6px; right: auto; }
+@media (max-width: 600px) { .cam-pop { left: auto; right: -6px; } }   /* phones: the toolbar wraps, button sits mid-row */
+.cam-head { font-size: var(--fs-xs); color: var(--text-2); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 6px; }
+.cam-list { display: flex; flex-direction: column; gap: 5px; }
+.cam-item {
+  display: flex; align-items: center; gap: 8px; text-align: left; cursor: pointer; padding: 7px 9px; font-size: var(--fs-sm); font-weight: 600;
+  background: var(--surface-2); border: 1px solid var(--border); border-left: 3px solid var(--border-strong); border-radius: var(--radius-sm); color: var(--text);
+}
+.cam-item:hover:not(:disabled) { border-color: var(--border-strong); border-left-color: var(--accent); }
+.cam-item:disabled { opacity: 0.45; cursor: default; }
+.cam-hint { margin-top: 6px; font-size: var(--fs-xs); color: var(--accent); }
+.cam-confirm-q { margin: 0; font-weight: 600; font-size: var(--fs-md); }
+.cam-confirm-note { margin: 4px 0 10px; font-size: var(--fs-xs); color: var(--text-muted); }
+.cam-confirm-actions { display: flex; justify-content: flex-end; gap: 6px; }
+.cam-btn {
+  height: 30px; padding: 0 14px; cursor: pointer; border-radius: var(--radius-sm); border: 1px solid var(--border-strong);
+  background: var(--surface-2); color: var(--text); font-size: var(--fs-xs); font-weight: 700;
+}
+.cam-btn:hover { border-color: var(--text-2); }
+.cam-btn-primary { background: var(--accent); border-color: var(--accent); color: var(--text-on-accent); }
+.cam-btn-primary:hover { border-color: var(--text); }
+
+/* Lighting section (Fridges & energy page) */
+.lighting-row { display: grid; grid-template-columns: minmax(240px, 1fr) minmax(0, 2fr); gap: 10px; align-items: start; }
+.lighting-card { background: var(--surface-2); border-radius: var(--radius-sm); border-top: 3px solid var(--accent); padding: 8px 12px 10px; min-width: 0; }
+.lighting-card.off { border-top-color: var(--border-strong); }
+.lighting-card-label { display: flex; align-items: center; gap: 6px; font-size: var(--fs-xs); color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.lighting-level { font-family: var(--font-head); font-weight: 700; font-size: 2rem; line-height: 1.1; }
+.lighting-bar { margin: 4px 0 8px; }
+.lighting-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 0; }
+.lighting-stats dt { font-size: 0.68rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.lighting-stats dd { margin: 0; font-family: var(--font-head); font-weight: 700; font-size: 1.05rem; white-space: nowrap; }
+.lighting-foot { margin-top: 6px; font-size: var(--fs-xs); color: var(--text-muted); }
+.lighting-row .env-chart-head b { text-transform: none; }
+@media (max-width: 900px) {
+  .lighting-row { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* ------------------------------------------------------------------ alert toasts (new temperature / door / store air alerts) */
 .toasts {
   position: fixed; top: calc(var(--header-h) + 10px); right: 14px; z-index: 60; width: min(380px, calc(100vw - 28px));

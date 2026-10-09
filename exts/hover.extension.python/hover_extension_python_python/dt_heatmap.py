@@ -88,6 +88,7 @@ _stream_show_insights = True    # stream layout: show the Store Insights window 
 _PERSP = "/OmniverseKit_Persp"   # Kit's own perspective camera (session layer) - the one the glide moves
 CAMERA1_PRIM = "/Root/Camera"   # Camera 1 default view (read only, never moved)
 BUILDING_PRIM = "/Root/SM_SMBuilding"   # Camera 2 lens is fitted to this prim's bounding box
+SITE_PRIM = "/Root/SM_ParkingLot_Base"  # Camera 3 frames this (parking lot) + the building
 
 RANK_COLORS = ["#FF3B30", "#FF8A00", "#FFC400"]
 ZONE_ORDER = ["aisle", "fridge", "produce", "bakery", "vending", "checkout"]
@@ -723,7 +724,8 @@ class DTHeatmap:
 
     def _camera_defaults(self, stage, vp):
         """Camera 1 = /Root/Camera as it is now; Camera 2 = the agreed top-down matrix, lens fitted so the
-        building fills the current viewport."""
+        building fills the current viewport; Camera 3 = high view from the front right over the parking lot and
+        the building (camera_rig.overview_pose from both bounding boxes, lens fitted to the viewport)."""
         cam1 = self._read_pose(stage, CAMERA1_PRIM)
         if cam1 is None:
             _log(f"{CAMERA1_PRIM} not found - Camera 1 uses the current view")
@@ -746,8 +748,20 @@ class DTHeatmap:
             focal, floor = 22.0, 0.0
         pos = m2.ExtractTranslation()
         cam2 = camera_rig.Pose(m2, focal, camera_rig.DEFAULT_H_APERTURE, (pos[0], pos[1], floor))
-        self._rig.set_defaults(cam1, cam2)
-        _log(f"cameras: Camera 2 lens {focal:.1f} mm (building fills the {aspect:.2f}:1 viewport)")
+        boxes = []
+        for path, fallback in ((SITE_PRIM, camera_rig.SITE_BOX_FALLBACK), (BUILDING_PRIM, camera_rig.BUILDING_BOX_FALLBACK)):
+            prim = stage.GetPrimAtPath(path)
+            r = cache.ComputeWorldBound(prim).ComputeAlignedRange() if prim else None
+            if r is not None and not r.IsEmpty():
+                boxes.append((tuple(r.GetMin()), tuple(r.GetMax())))
+            else:
+                _log(f"{path} not found - Camera 3 uses its size in the store stage")
+                boxes.append(fallback)
+        cam3 = camera_rig.overview_pose(boxes, aspect)
+        self._rig.set_defaults(cam1, cam2, cam3)
+        eye3 = cam3.position
+        _log(f"cameras: Camera 2 lens {focal:.1f} mm (building fills the {aspect:.2f}:1 viewport); Camera 3 at "
+             f"({eye3[0] / 100:.0f}, {eye3[1] / 100:.0f}, {eye3[2] / 100:.0f}) m, lens {cam3.focal_length:.1f} mm")
 
     def _on_camera(self, name):
         """Camera button: glide Kit's perspective camera to the saved view (ignored while gliding)."""
@@ -766,6 +780,25 @@ class DTHeatmap:
             self._update_camera_ui()
         except Exception as exc:
             carb.log_error(f"[dt_heatmap] camera switch failed: {exc}")
+
+    def save_camera(self, name):
+        """Dashboard "Save current view as <name>": the view on screen becomes that camera (data/cameras.json).
+        Ignored while a glide runs. Returns True if saved."""
+        try:
+            stage = omni.usd.get_context().get_stage()
+            vp = self._viewport_api()
+            if stage is None or vp is None:
+                return False
+            if not self._rig.defaults:
+                self._camera_defaults(stage, vp)
+            view = self._read_pose(stage, vp.camera_path)
+            ok = self._rig.save_view(name, view)
+            _log(f"current view saved as {name}" if ok else f"save {name} ignored (camera moving or no view)")
+            self._update_camera_ui()
+            return ok
+        except Exception as exc:
+            carb.log_error(f"[dt_heatmap] save camera failed: {exc}")
+            return False
 
     def glide_to_pose(self, pose):
         """Glide Kit's perspective camera to any camera_rig.Pose (twin_bridge "focus"). Returns True if started."""

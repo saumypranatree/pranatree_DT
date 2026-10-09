@@ -20,6 +20,8 @@ const INFO: Record<IconName, { meaning: string; used: string; group: 'ui' | 'env
   climate: { group: 'environment', meaning: 'Air temperature (thermometer with scale)', used: 'Page menu (Environment), air temperature card / chart / alert' },
   bell: { group: 'ui', meaning: 'Alert sound on', used: 'Header' },
   bellOff: { group: 'ui', meaning: 'Alert sound muted', used: 'Header' },
+  lamp: { group: 'ui', meaning: 'Store lights (pendant ceiling lamp)', used: 'Twin toolbar (Store lights dimmer), Lighting card' },
+  cameraSave: { group: 'ui', meaning: 'Save the current view as a camera', used: 'Twin toolbar (camera menu)' },
   humidity: { group: 'environment', meaning: 'Relative humidity (drop with water level)', used: 'Humidity card / chart, humidity alert + toast' },
   co2: { group: 'environment', meaning: 'CO₂ concentration (letters C O ₂)', used: 'CO₂ card / chart, CO₂ alert + toast' },
   people: { group: 'environment', meaning: 'People in the store', used: 'Environment page header' },

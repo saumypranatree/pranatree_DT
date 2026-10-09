@@ -1,14 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
-import type { TwinCommand, TwinSelection, TwinState } from '../twin/types';
+import type { CameraName, TwinCommand, TwinSelection, TwinState } from '../twin/types';
 import { Icon } from './Icon';
 import { LightControls } from './LightControls';
 import { IncidentMenu } from './IncidentMenu';
+import { CameraMenu } from './CameraMenu';
+import { StoreLightsControl } from './StoreLightsControl';
 
 interface Props {
   state: TwinState | null;
   selection: TwinSelection | null;
   send: (cmd: TwinCommand) => void;
 }
+
+const CAMERAS: readonly CameraName[] = ['Camera 1', 'Camera 2', 'Camera 3'];
+const CAMERA_TITLE: Record<CameraName, string> = {
+  'Camera 1': 'Glide to Camera 1 (store view)',
+  'Camera 2': 'Glide to Camera 2 (top-down, roof off)',
+  'Camera 3': 'Glide to Camera 3 (parking lot + store)',
+};
 
 type LayerName = 'heatmap' | 'customers' | 'aisles' | 'roof';
 const LAYERS: { key: LayerName; label: string; title: string }[] = [
@@ -18,7 +27,8 @@ const LAYERS: { key: LayerName; label: string; title: string }[] = [
   { key: 'roof', label: 'Roof', title: 'Glass ceiling of the store (off = look inside; Cam 2 switches it off)' },
 ];
 
-/** Compact bar over the live twin: cameras, layer toggles, glow (popover). Clicks are sent as twin commands. */
+/** Compact bar over the live twin: cameras (+ save-view menu), layer toggles, glow, sun, store lights, incidents
+ * (popovers). Clicks are sent as twin commands. */
 export function TwinToolbar({ state, selection, send }: Props) {
   const layers = state?.layers;
   const cam = state?.camera;
@@ -64,7 +74,7 @@ export function TwinToolbar({ state, selection, send }: Props) {
     <div className="twin-toolbar" role="toolbar" aria-label="Twin view controls">
       <div className="tb-group">
         <Icon name="camera" size={16} className="tb-icon" />
-        {(['Camera 1', 'Camera 2'] as const).map((name, i) => (
+        {CAMERAS.map((name, i) => (
           <button
             key={name}
             type="button"
@@ -78,7 +88,7 @@ export function TwinToolbar({ state, selection, send }: Props) {
               send({ cmd: 'camera', name });
             }}
             disabled={disabled}
-            title={`Glide to ${name}`}
+            title={CAMERA_TITLE[name]}
           >
             Cam {i + 1}
           </button>
@@ -86,6 +96,7 @@ export function TwinToolbar({ state, selection, send }: Props) {
         <button type="button" className="tb-btn tb-icon-btn" onClick={() => send({ cmd: 'reset_cameras' })} disabled={disabled} title="Reset cameras">
           <Icon name="reset" size={15} />
         </button>
+        <CameraMenu cameras={CAMERAS} moving={!!cam?.moving} send={send} disabled={disabled} />
         {cam?.moving && <span className="tb-note">moving</span>}
       </div>
       <span className="tb-sep" />
@@ -141,6 +152,12 @@ export function TwinToolbar({ state, selection, send }: Props) {
       </div>
       <span className="tb-sep" />
       <LightControls lighting={state?.lighting} send={send} disabled={disabled} />
+      {(state?.store_lights || !state) && (
+        <>
+          <span className="tb-sep" />
+          <StoreLightsControl lights={state?.store_lights} send={send} disabled={disabled} />
+        </>
+      )}
       <span className="tb-sep" />
       <IncidentMenu state={state} selection={selection} send={send} />
     </div>

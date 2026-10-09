@@ -38,3 +38,8 @@ def default_stage() -> str:
 def cameras_file() -> str:
     """Remembered camera views (Store Insights camera buttons)."""
     return os.path.join(REPO_ROOT, "data", "cameras.json")
+
+
+def store_lights_file() -> str:
+    """Last store-lights dimmer level (per user, in .gitignore)."""
+    return os.path.join(REPO_ROOT, "data", "store_lights.json")

@@ -40,7 +40,7 @@ from isaacsim.gui.components.element_wrappers import ScrollingWindow
 from isaacsim.gui.components.menu import MenuItemDescription
 from omni.kit.menu.utils import add_menu_items, remove_menu_items
 
-from . import dt_environment, dt_heatmap, dt_info_panels, paths, perf_monitor, scene_look, twin_bridge
+from . import dt_environment, dt_heatmap, dt_info_panels, dt_store_lights, paths, perf_monitor, scene_look, twin_bridge
 from .global_variables import EXTENSION_DESCRIPTION, EXTENSION_TITLE
 from .ui_builder import UIBuilder
 
@@ -125,6 +125,9 @@ class Extension(omni.ext.IExt):
             dt_environment.MARKERS = _flag(_setting(ext_id, "env_markers", True))
             dt_environment.SENSOR_POSITION = str(_setting(ext_id, "env_sensor_position", "") or "")
             dt_environment.start(self._data_file)
+        # Store lights dimmer (27 USD lamps + light grid, session layer) -> lighting power / lumen + power history
+        if _flag(_setting(ext_id, "store_lights_enabled", True)):
+            dt_store_lights.start(self._data_file)
 
         # Dashboard bridge (twin_bridge.py): TwinState out / commands in over the stream's custom messages.
         # "auto" = on when streaming (stream_layout).
@@ -175,6 +178,7 @@ class Extension(omni.ext.IExt):
         if stage is not None and self._look_touched:
             scene_look.clear(stage, self._look_touched)
         twin_bridge.stop()
+        dt_store_lights.stop()      # removes the dimmer's session-layer overrides
         dt_environment.stop()
         dt_heatmap.stop()
         dt_info_panels.stop()
