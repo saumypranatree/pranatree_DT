@@ -75,9 +75,14 @@ export interface TwinState {
   perf: { render_fps: number | null; longest_stall_ms: number | null; profile: string };
   /** Daylight + shadows (twin_bridge >= 1.13; missing from older extensions). */
   lighting?: TwinLighting;
+  /** Store lamps (27 ceiling lamps + light grid) - dimmer, power, lumen (extension >= 1.16).
+   * Total power = sum of fixtures[*].power_w for types other than 'light' + store_lights.power_w (no double counting). */
+  store_lights?: TwinStoreLights;
   /** Store-wide air readings + running incidents (extension >= 1.15; SIMULATED until real sensors exist). */
   environment?: TwinEnvironment;
 }
+
+export type CameraName = 'Camera 1' | 'Camera 2' | 'Camera 3';
 
 export type IncidentKind = 'fridge_failure' | 'door_open' | 'ventilation_failure' | 'ac_failure';
 
@@ -114,6 +119,22 @@ export interface TwinLighting {
   shadows: boolean;
 }
 
+/** Store lamps (placeholder ratings until real lamp data exists; see docs/DASHBOARD_CONTRACT.md). */
+export interface TwinStoreLights {
+  level_pct: number;          // dimmer 0..100 (remembered across restarts)
+  lamps: number;              // number of lamps driven by the dimmer (27 USD lamps + light grid)
+  lamps_on: number;           // lamps with level > 0
+  rated_w_per_lamp: number;   // 60 W placeholder
+  power_w: number;            // now: lamps * rated * (STANDBY_FRACTION + (1 - STANDBY_FRACTION) * level) when on
+  lumen: number;              // now: lamps * lumen_per_lamp * level (1200 lm per lamp placeholder)
+  /** Last 30 min of power, 5 s steps: total = all fixtures + lighting. Only in the first state after a viewer
+   * connects (like environment.history); afterwards the dashboard appends from each state. */
+  history?: { t_s: number[]; lighting_w: number[]; total_w: number[] };
+}
+
+/** Lighting power model: dimmable LED, standby share of the rated power while the dimmer is above 0. */
+export const STORE_LIGHTS = { standbyFraction: 0.05, ratedWPerLamp: 60, lumenPerLamp: 1200 } as const;
+
 /** Ranges the twin accepts for the light command (values outside are clamped). */
 export const LIGHT_LIMITS = {
   intensity: [0, 20000],
@@ -128,7 +149,9 @@ export interface TwinSelection { path: string | null; type: FixtureType | null; 
 export type TwinCommand =
   | { cmd: 'focus'; path: string }                 // glide camera to the object and select it
   | { cmd: 'select'; path: string | null }         // select (pins its info panel) / clear selection
-  | { cmd: 'camera'; name: 'Camera 1' | 'Camera 2' }
+  | { cmd: 'camera'; name: CameraName }
+  | { cmd: 'save_camera'; name: CameraName }       // store the view on screen as this camera (confirm in the UI)
+  | { cmd: 'store_lights'; level_pct: number }       // dimmer 0..100, clamped
   | { cmd: 'reset_cameras' }
   | { cmd: 'layer'; layer: 'heatmap' | 'customers' | 'aisles' | 'roof'; on: boolean }
   | { cmd: 'glow'; value: number }
