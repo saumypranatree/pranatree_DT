@@ -1,4 +1,5 @@
-import { ALERTS, type TwinState } from '../twin/types';
+import { ALERTS, type EnvKey, type TwinState } from '../twin/types';
+import type { IconName, IconTone } from '../components/Icon';
 import { prettyName } from './names';
 import { ENV_KEYS, ENV_META, envLevel, fmtEnv, rangeText } from './environment';
 
@@ -10,9 +11,20 @@ export interface TwinAlert {
   kind: AlertKind;
   severity: AlertSeverity;
   path: string;                  // fixture to show in the twin ('' = store-wide reading)
+  metric?: EnvKey;               // kind 'env': which store-air reading
   title: string;
   detail: string;
 }
+
+/** Icon of each alert kind (store air: one icon per reading). */
+export const ENV_ICON: Record<EnvKey, IconName> = { air_temp_c: 'climate', humidity_pct: 'humidity', co2_ppm: 'co2' };
+const KIND_ICON: Record<AlertKind, IconName> = { stock: 'lowStock', temp: 'tempAlert', door: 'doorOpen', queue: 'queue', env: 'air' };
+
+export function alertIcon(a: Pick<TwinAlert, 'kind' | 'metric'>): IconName {
+  return a.kind === 'env' && a.metric ? ENV_ICON[a.metric] : KIND_ICON[a.kind];
+}
+
+export const severityTone = (s: AlertSeverity): IconTone => (s === 'critical' ? 'crit' : 'warn');
 
 const SEVERITY_ORDER: Record<AlertSeverity, number> = { critical: 0, warning: 1 };
 
@@ -57,7 +69,7 @@ export function computeAlerts(state: TwinState | null): TwinAlert[] {
       const m = ENV_META[key];
       const high = key === 'co2_ppm' || env[key] > (ALERTS.env[key].warning[1] ?? Infinity);
       out.push({
-        id: `env:${key}`, kind: 'env', path: '', severity: lvl,
+        id: `env:${key}`, kind: 'env', path: '', metric: key, severity: lvl,
         title: `${key === 'co2_ppm' ? 'CO₂ high' : `${m.label} too ${high ? 'high' : 'low'}`} - store`,
         detail: `${fmtEnv(key, env[key])} ${m.unit} (normal ${rangeText(key)})`,
       });

@@ -41,6 +41,11 @@ linked and the browser Back button works: `#/overview`, `#/shelves`, `#/fridges`
 The live twin (one `<video>`) has a toolbar over its bottom edge (cameras, layers, glow popover) and the selected
 object card (floating on the overview, under the twin elsewhere).
 
+**Icons** - hand-drawn line icons in `src/components/Icon.tsx` (24 grid, stroke 1.8, currentColor). Status colour via
+`<Icon tone="ok | warn | crit | neutral | brand">`; icons are aria-hidden and always sit next to a text label.
+Catalog of every icon at 16/20/24/32 px in every tone: `#/icons` (e.g. `http://localhost:5174/?demo#/icons`,
+not in the menu; `#/icons?incident` shows one group).
+
 ## Structure
 
 ```

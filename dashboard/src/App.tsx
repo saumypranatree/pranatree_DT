@@ -15,6 +15,7 @@ import { ShelvesPage } from './pages/ShelvesPage';
 import { FridgesPage } from './pages/FridgesPage';
 import { CheckoutsPage } from './pages/CheckoutsPage';
 import { ZonesPage } from './pages/ZonesPage';
+import { IconsPage } from './pages/IconsPage';
 
 // chosen once per page load: the client (and the <video> it streams into) must never be re-created
 const CLIENT = chooseClient();
@@ -32,6 +33,7 @@ const HINT: Record<Route, string> = {
   environment: 'Start a demo incident with "Incident" in the twin toolbar; click a temperature point to fly there.',
   checkouts: 'Click a counter to fly the camera there.',
   zones: 'Aisle ranks #1 / #2 / #3 are shown in the twin while this page is open.',
+  icons: '',
 };
 
 export default function App() {
@@ -87,6 +89,7 @@ export default function App() {
     case 'environment': content = <EnvironmentPage state={state} data={data} history={envHistory} selectedPath={selectedPath} onFocus={focus} />; break;
     case 'checkouts': content = <CheckoutsPage state={state} selectedPath={selectedPath} onFocus={focus} />; break;
     case 'zones': content = <ZonesPage state={state} onFocus={focus} />; break;
+    case 'icons': content = <IconsPage />; break;
     default: content = <OverviewPage state={state} alerts={alerts} onShowAlert={showAlert} navigate={navigate} />;
   }
 

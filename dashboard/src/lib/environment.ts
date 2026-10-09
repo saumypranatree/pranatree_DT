@@ -1,4 +1,5 @@
 import { ALERTS, type EnvKey, type IncidentKind } from '../twin/types';
+import type { IconName } from '../components/Icon';
 
 export type EnvLevel = 'ok' | 'warning' | 'critical';
 
@@ -9,6 +10,11 @@ export const ENV_META: Record<EnvKey, { label: string; short: string; unit: stri
   co2_ppm: { label: 'CO₂', short: 'CO₂', unit: 'ppm', decimals: 0, color: '#5cc337' },
 };
 export const ENV_KEYS: EnvKey[] = ['air_temp_c', 'humidity_pct', 'co2_ppm'];
+
+/** Icon of each simulated incident (menu, running list, Environment page). */
+export const INCIDENT_ICON: Record<IncidentKind, IconName> = {
+  fridge_failure: 'fridgeFail', door_open: 'doorOpen', ventilation_failure: 'ventFail', ac_failure: 'acFail',
+};
 
 export const INCIDENTS: { kind: IncidentKind; label: string; hint: string; fridge?: boolean }[] = [
   { kind: 'fridge_failure', label: 'Fridge failure', hint: 'Cooling fails: a cabinet warms past 5 °C in ~30-50 s', fridge: true },

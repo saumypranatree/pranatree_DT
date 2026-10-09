@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { TwinCommand, TwinSelection, TwinState } from '../twin/types';
-import { INCIDENTS } from '../lib/environment';
+import { INCIDENT_ICON, INCIDENTS } from '../lib/environment';
 import { prettyName } from '../lib/names';
 import { Icon } from './Icon';
 
@@ -42,12 +42,12 @@ export function IncidentMenu({ state, selection, send }: Props) {
         aria-expanded={open}
         title="Simulate an incident (demo)"
       >
-        <Icon name="alert" size={15} />
+        <Icon name="incident" size={15} />
         <span className="tb-glow-val">{running.length ? `${running.length} running` : 'Incident'}</span>
       </button>
       {open && (
         <div className="tb-popover incident-pop" role="dialog" aria-label="Simulate incident">
-          <div className="incident-head">Simulate incident <span className="incident-tag">demo</span></div>
+          <div className="incident-head"><Icon name="incident" size={16} />Simulate incident <span className="incident-tag">demo</span></div>
           <div className="incident-note">
             {fridge ? <>Fridge incidents use <b>{prettyName(fridge)}</b> (selected)</> : 'Fridge incidents pick a random fridge - select one in the twin to choose'}
           </div>
@@ -61,9 +61,13 @@ export function IncidentMenu({ state, selection, send }: Props) {
                   className={`incident-btn ${on ? 'on' : ''}`}
                   onClick={() => send({ cmd: 'incident', kind: it.kind, target: it.fridge ? fridge : null })}
                   title={it.hint}
+                  aria-pressed={on}
                 >
-                  <span className="incident-label">{it.label}</span>
-                  <span className="incident-hint">{it.hint}</span>
+                  <Icon name={INCIDENT_ICON[it.kind]} size={20} tone={on ? 'crit' : 'neutral'} className="incident-icon" />
+                  <span className="incident-text">
+                    <span className="incident-label">{it.label}</span>
+                    <span className="incident-hint">{it.hint}</span>
+                  </span>
                 </button>
               );
             })}
@@ -72,14 +76,15 @@ export function IncidentMenu({ state, selection, send }: Props) {
             <ul className="incident-running">
               {running.map((r) => (
                 <li key={`${r.kind}:${r.target ?? ''}`}>
-                  <span className="incident-dot" />{r.label}{r.target ? ` - ${prettyName(r.target)}` : ''}
-                  <span className="muted-inline"> · {Math.round(r.since_s)} s</span>
+                  <Icon name={INCIDENT_ICON[r.kind]} size={14} tone="crit" className="incident-run-icon" />
+                  <span>{r.label}{r.target ? ` - ${prettyName(r.target)}` : ''}
+                  <span className="muted-inline"> · {Math.round(r.since_s)} s</span></span>
                 </li>
               ))}
             </ul>
           )}
           <button type="button" className="incident-reset" onClick={() => send({ cmd: 'incident', kind: 'reset' })} disabled={!running.length}>
-            <Icon name="reset" size={14} /> Reset - back to normal in ~30 s
+            <Icon name="reset" size={14} tone="ok" /> Reset - back to normal in ~30 s
           </button>
         </div>
       )}

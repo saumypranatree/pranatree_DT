@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 
 /** Dashboard pages; the URL hash (#/shelves ...) selects one so pages can be linked and Back works. */
-export const ROUTES = ['overview', 'shelves', 'fridges', 'environment', 'checkouts', 'zones'] as const;
+export const ROUTES = ['overview', 'shelves', 'fridges', 'environment', 'checkouts', 'zones', 'icons'] as const;   // icons = catalog, not in the menu
 export type Route = (typeof ROUTES)[number];
 
 function parse(): Route {

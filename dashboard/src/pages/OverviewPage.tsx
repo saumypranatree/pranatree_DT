@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { TwinState } from '../twin/types';
-import type { AlertKind, TwinAlert } from '../lib/alerts';
+import { alertIcon, severityTone, type AlertKind, type TwinAlert } from '../lib/alerts';
 import { fmt } from '../lib/names';
 import { avgStock, totalPower } from '../lib/derived';
 import type { Route } from '../hooks/useHashRoute';
@@ -125,7 +125,7 @@ function AlertsKpi({ alerts, ready, crit, onShow }: { alerts: TwinAlert[]; ready
                 onClick={() => { onShow(a); setOpen(false); }}
                 title={a.path ? 'Show in twin' : 'Open the Environment page'}
               >
-                <Icon name="alert" size={16} className="alert-icon" />
+                <Icon name={alertIcon(a)} size={20} tone={severityTone(a.severity)} className="alert-icon" />
                 <span className="alert-body">
                   <span className="alert-title">{a.title}</span>
                   <span className="alert-detail">

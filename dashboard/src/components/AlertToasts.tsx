@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { NOTIFY_KINDS, type TwinAlert } from '../lib/alerts';
+import { alertIcon, NOTIFY_KINDS, severityTone, type TwinAlert } from '../lib/alerts';
 import { playAlert } from '../lib/sound';
 import { Icon } from './Icon';
 
@@ -65,7 +65,7 @@ export function AlertToasts({ alerts, ready, muted, onShow }: Props) {
     <div className="toasts" role="region" aria-label="New alerts" aria-live="assertive">
       {toasts.map(({ key, alert: a }) => (
         <div key={key} className={`toast toast-${a.severity}`} role="alert">
-          <Icon name="alert" size={20} className="toast-icon" />
+          <Icon name={alertIcon(a)} size={24} tone={severityTone(a.severity)} className="toast-icon" />
           <div className="toast-body">
             <div className="toast-sev">{a.severity === 'critical' ? 'Critical' : 'Warning'}</div>
             <div className="toast-title">{a.title}</div>

@@ -1,6 +1,8 @@
 import { useMemo } from 'react';
 import { ALERTS, type DtData, type EnvKey, type TwinState } from '../twin/types';
-import { ENV_KEYS, ENV_META, envLevel, fmtEnv, rangeText, toneOf } from '../lib/environment';
+import { ENV_KEYS, ENV_META, envLevel, fmtEnv, INCIDENT_ICON, rangeText, toneOf } from '../lib/environment';
+import { ENV_ICON } from '../lib/alerts';
+import { Icon } from '../components/Icon';
 import { tempInRange } from '../lib/fixtures';
 import { fmt, prettyName, TYPE_LABEL } from '../lib/names';
 import { HISTORY_WINDOW_MS, type EnvSample } from '../hooks/useEnvHistory';
@@ -15,6 +17,7 @@ interface Props {
 }
 
 const LEVEL_TEXT = { ok: 'Normal', warning: 'Warning', critical: 'Critical' };
+const ICON_TONE = { ok: 'ok', warning: 'warn', critical: 'crit' } as const;
 const TEMP_TYPES = ['wall_fridge', 'fridge', 'meat_fridge', 'vending', 'bakery'];
 
 /** Threshold lines of a reading for the chart (warning + critical, where a limit exists). */
@@ -51,7 +54,15 @@ export function EnvironmentPage({ state, data, history, selectedPath, onFocus }:
           <h2 className="panel-title">Store environment</h2>
           <div className="panel-sub">
             Store sensor on the sales floor
-            {env ? <> · CO₂ follows the {env.people} people in the store</> : null}
+            {env ? (
+              <>
+                {' · '}CO₂ follows the
+                <span className="env-people" title="People in the store (customers + staff)">
+                  <Icon name="people" size={16} tone="neutral" /><b>{env.people}</b>
+                </span>
+                people in the store
+              </>
+            ) : null}
             {env?.simulated && <span className="sim-tag" title="Placeholder values until real sensors are connected">simulated</span>}
           </div>
         </div>
@@ -69,7 +80,7 @@ export function EnvironmentPage({ state, data, history, selectedPath, onFocus }:
                 const m = ENV_META[key];
                 return (
                   <div key={key} className={`env-card env-${toneOf(lvl)}`}>
-                    <div className="env-card-label">{m.label}</div>
+                    <div className="env-card-label"><Icon name={ENV_ICON[key]} size={20} tone={ICON_TONE[lvl]} />{m.label}</div>
                     <div className="env-card-value">{fmtEnv(key, env[key])}<span className="kpi-unit">{m.unit}</span></div>
                     <div className="env-card-foot">
                       <span className={`env-level tone-text-${toneOf(lvl)}`}>{LEVEL_TEXT[lvl]}</span>
@@ -82,9 +93,15 @@ export function EnvironmentPage({ state, data, history, selectedPath, onFocus }:
 
             {env.incidents.length > 0 && (
               <div className="env-incidents">
-                <b>Simulated incident running:</b>{' '}
-                {env.incidents.map((i) => `${i.label}${i.target ? ` (${prettyName(i.target)})` : ''} · ${Math.round(i.since_s)} s`).join(' · ')}
-                <span className="muted-inline"> - Reset from the twin toolbar (Incident)</span>
+                <Icon name="incident" size={20} tone="crit" className="env-incidents-icon" />
+                <b>Simulated incident running:</b>
+                {env.incidents.map((i) => (
+                  <span key={`${i.kind}:${i.target ?? ''}`} className="env-incident">
+                    <Icon name={INCIDENT_ICON[i.kind]} size={16} tone="crit" />
+                    {i.label}{i.target ? ` (${prettyName(i.target)})` : ''} · {Math.round(i.since_s)} s
+                  </span>
+                ))}
+                <span className="muted-inline">Reset from the twin toolbar (Incident)</span>
               </div>
             )}
 
@@ -99,7 +116,7 @@ export function EnvironmentPage({ state, data, history, selectedPath, onFocus }:
                 return (
                   <div key={key} className="env-chart">
                     <div className="env-chart-head">
-                      <span>{m.label}</span>
+                      <span className="env-chart-label"><Icon name={ENV_ICON[key]} size={16} tone="neutral" />{m.label}</span>
                       <b style={{ color: m.color }}>{fmtEnv(key, env[key])} {m.unit}</b>
                     </div>
                     <LineChart points={pts} windowMs={HISTORY_WINDOW_MS} color={m.color} unit={m.unit} decimals={m.decimals}
