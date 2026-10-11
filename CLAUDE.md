@@ -16,7 +16,7 @@
 - `store_layout.py` - pxr only: reads fixtures, customer area, entrance from stage + dt_data.json -> StoreLayout.
 - `extension.py` - starts both on load (settings `panels_autostart`, `heatmap_autostart`), opens the stage on startup
   (`stage_path`, `open_stage_on_startup`), menu + window.
-- `camera_rig.py` - pure pxr: Camera 1 / 2 poses, glide (ease + slerp), lens fit, data/cameras.json (unit tested).
+- `camera_rig.py` - pure pxr: Camera 1 / 2 / 3 poses, glide (ease + slerp), lens fit, data/cameras.json (unit tested).
   dt_heatmap.py drives /OmniverseKit_Persp with TransformPrimCommand inside a SESSION-layer EditContext.
 - `store_env.py` - pure Python: SIMULATED store air (temperature / humidity / CO2 from people + drift), fixture
   temperature incidents (fridge failure, door open, ventilation, AC, reset; demo speed), thresholds (unit tested).
@@ -31,7 +31,8 @@
   removed on stop), remembers level + outdoor on/off in data/store_lights.json (not in version control), light
   fixtures' power follows it (panels + bridge). dashboard/src/twin/lightsSim.ts = same
   model for `?demo` (keep in step). Camera 3 default = camera_rig.overview_pose(parking lot + building boxes).
-- `paths.py` - repo-relative locations of data file, stage and cameras.json (no omni imports).
+- `paths.py` - repo-relative locations of data file, stage, cameras.json and store_lights.json (no omni
+  imports).
 - `twin_bridge.py` - dashboard link over the stream: dtState (~1 s) / dtSelection out, dtCommand in
   (docs/DASHBOARD_CONTRACT.md). `perf_monitor.py` - [perf] FPS / stall log, stream render profile.
 - `dashboard/` - React + Vite web dashboard (port 5174, `?demo` = no Isaac Sim needed); `web/` = bare viewer (5173).

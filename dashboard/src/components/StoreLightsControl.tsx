@@ -60,6 +60,8 @@ export function StoreLightsControl({ lights, outdoor, send, disabled }: Props) {
   if (!lights && !disabled) return null;   // twin extension without the dimmer (before 1.16): no button
   const shown = lights ? (local != null ? storeLightsAt(lights, local) : lights) : null;
   const level = Math.round(shown?.level_pct ?? 100);
+  // below 0.5 % the lamps still draw standby power (another client may send fractions): never call that "Off"
+  const levelText = (sep: string) => (level ? `${level}${sep}%` : (shown?.level_pct ?? 0) > 0 ? `<1${sep}%` : 'Off');
   const outdoorOn = localOutdoor ?? outdoor?.on ?? false;
   const toggleOutdoor = () => {
     setLocalOutdoor(!outdoorOn);
@@ -77,12 +79,12 @@ export function StoreLightsControl({ lights, outdoor, send, disabled }: Props) {
         title="Store lights dimmer"
       >
         <Icon name="lamp" size={15} />
-        <span className="tb-glow-val">{level ? `${level}%` : 'Off'}</span>
+        <span className="tb-glow-val">{levelText('')}</span>
       </button>
       {open && shown && (
         <div ref={popRef} className="tb-popover lights-pop" role="dialog" aria-label="Store lights">
           <label className="tb-pop-label" htmlFor="store-lights-level">
-            Store lights <b>{level ? `${level} %` : 'Off'}</b>
+            Store lights <b>{levelText(' ')}</b>
           </label>
           <input
             id="store-lights-level"

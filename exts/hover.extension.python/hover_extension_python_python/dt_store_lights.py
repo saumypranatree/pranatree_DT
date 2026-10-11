@@ -29,6 +29,7 @@ from .paths import store_lights_file
 _GLOBAL_HANDLE = "_dt_store_lights_instance"
 BUILDING_PRIM = "/Root/SM_SMBuilding"   # indoor = inside its footprint
 TICK_S = 1.0
+SAVE_DELAY_S = 1.0           # dimmer level written ~1 s after the last change (not on every slider step)
 
 
 def _log(msg):
@@ -86,6 +87,7 @@ class DTStoreLights:
         self._outdoor_orig = {}      # outdoor USD lamp path -> authored intensity
         self._off = set()            # USD lamps with authored intensity 0 (counted nowhere)
         self._grid = []              # 'light' objects of dt_data.json that are not USD lamps (the light grid)
+        self._save_due = None        # monotonic time to write data/store_lights.json (slider drags: one write)
 
     # ---------------------------------------------------------------- lifecycle
     def start(self):
@@ -105,6 +107,8 @@ class DTStoreLights:
 
     def stop(self):
         self._running = False
+        if self._save_due is not None:
+            self._flush_settings()
         _release(self._sub)
         self._sub = None
         try:
@@ -157,6 +161,8 @@ class DTStoreLights:
 
     def _tick(self, now):
         self._load_data()
+        if self._save_due is not None and now >= self._save_due:
+            self._flush_settings()
         ctx = omni.usd.get_context()
         stage = ctx.get_stage()
         if stage is not None:
@@ -195,9 +201,13 @@ class DTStoreLights:
              f"lamps {'on' if self.outdoor.on else 'off'} ({self.outdoor.power_w:.0f} W); intensity 0, not counted: {off}")
 
     # ---------------------------------------------------------------- dimmer
+    def _flush_settings(self):
+        self._save_due = None
+        store_lights.save_settings(self._state_file, self.model.level, self.outdoor.on)
+
     def set_level(self, value):
         level = self.model.set_level(value)
-        store_lights.save_settings(self._state_file, level, self.outdoor.on)
+        self._save_due = time.monotonic() + SAVE_DELAY_S
         stage = omni.usd.get_context().get_stage()
         if stage is not None and self._originals:
             store_lights.apply_level(stage, self._originals, level)
@@ -206,7 +216,7 @@ class DTStoreLights:
 
     def set_outdoor(self, on):
         self.outdoor.on = bool(on)
-        store_lights.save_settings(self._state_file, self.model.level, self.outdoor.on)
+        self._flush_settings()
         stage = omni.usd.get_context().get_stage()
         if stage is not None and self._outdoor_orig:
             store_lights.apply_level(stage, self._outdoor_orig, 100.0 if self.outdoor.on else 0.0)

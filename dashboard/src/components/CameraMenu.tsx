@@ -72,7 +72,8 @@ export function CameraMenu({ cameras, moving, send, disabled }: Props) {
               <p className="cam-confirm-note">{short(confirm)} will open this view from now on. Reset cameras brings back the default.</p>
               <div className="cam-confirm-actions">
                 <button type="button" className="cam-btn" onClick={() => setConfirm(null)}>Cancel</button>
-                <button type="button" className="cam-btn cam-btn-primary" onClick={() => doSave(confirm)} autoFocus>
+                <button type="button" className="cam-btn cam-btn-primary" onClick={() => doSave(confirm)}
+                  disabled={moving} title={moving ? 'Wait until the camera stops moving' : undefined} autoFocus>
                   Replace
                 </button>
               </div>

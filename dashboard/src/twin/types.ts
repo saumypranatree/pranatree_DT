@@ -75,7 +75,7 @@ export interface TwinState {
   perf: { render_fps: number | null; longest_stall_ms: number | null; profile: string };
   /** Daylight + shadows (twin_bridge >= 1.13; missing from older extensions). */
   lighting?: TwinLighting;
-  /** Store lamps (27 ceiling lamps + light grid) - dimmer, power, lumen (extension >= 1.16).
+  /** Store lamps (indoor USD lamps - 18 in the store stage - + light grid) - dimmer, power, lumen (extension >= 1.16).
    * Total power = sum of fixtures[*].power_w for types other than 'light' + store_lights.power_w
    * + outdoor_lights.power_w (no double counting). */
   store_lights?: TwinStoreLights;
@@ -125,12 +125,13 @@ export interface TwinLighting {
 /** Store lamps (placeholder ratings until real lamp data exists; see docs/DASHBOARD_CONTRACT.md). */
 export interface TwinStoreLights {
   level_pct: number;          // dimmer 0..100 (remembered across restarts)
-  lamps: number;              // number of lamps driven by the dimmer (27 USD lamps + light grid)
+  lamps: number;              // number of lamps driven by the dimmer (indoor USD lamps + light grid)
   lamps_on: number;           // lamps with level > 0
   rated_w_per_lamp: number;   // 60 W placeholder
   power_w: number;            // now: lamps * rated * (STANDBY_FRACTION + (1 - STANDBY_FRACTION) * level) when on
   lumen: number;              // now: lamps * lumen_per_lamp * level (1200 lm per lamp placeholder)
-  /** Last 30 min of power, 5 s steps: total = all fixtures + lighting. Only in the first state after a viewer
+  /** Last 30 min of power, 5 s steps: total = non-light fixtures + store_lights +
+   * outdoor_lights. Only in the first state after a viewer
    * connects (like environment.history); afterwards the dashboard appends from each state. */
   history?: { t_s: number[]; lighting_w: number[]; total_w: number[] };
 }

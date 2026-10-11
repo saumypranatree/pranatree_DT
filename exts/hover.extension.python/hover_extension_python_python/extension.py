@@ -125,7 +125,7 @@ class Extension(omni.ext.IExt):
             dt_environment.MARKERS = _flag(_setting(ext_id, "env_markers", True))
             dt_environment.SENSOR_POSITION = str(_setting(ext_id, "env_sensor_position", "") or "")
             dt_environment.start(self._data_file)
-        # Store lights dimmer (27 USD lamps + light grid, session layer) -> lighting power / lumen + power history
+        # Store lights dimmer (indoor USD lamps + light grid, outdoor on/off, session layer) -> lighting power / lumen + power history
         if _flag(_setting(ext_id, "store_lights_enabled", True)):
             dt_store_lights.start(self._data_file)
 
