@@ -23,11 +23,13 @@
   `dt_environment.py` - Kit side: runs it ~1/s, offsets for panels + bridge, session-layer markers under
   /DT_Environment (red frame + beacon on fixtures out of range, store sensor post with status light).
   dashboard/src/twin/envSim.ts = the same model for `?demo` (keep both in step).
-- `store_lights.py` - pure Python model (+ pxr-only session-layer helpers): store lights dimmer 0..100 %, lamps = USD
-  lamps (27 SphereLights; not dome / distant) + light grid /Root/SM_Light02, power = lamps x 60 W x (0.05 + 0.95 x
-  level) while on, lumen, 30-min power history (unit tested). `dt_store_lights.py` - Kit side: scales the lamps'
-  intensity in the SESSION layer (100 % = no override, removed on stop), remembers the level in data/store_lights.json
-  (not in version control), light fixtures' power follows it (panels + bridge). dashboard/src/twin/lightsSim.ts = same
+- `store_lights.py` - pure Python model (+ pxr-only session-layer helpers): USD lamps (not dome / distant, authored
+  intensity > 0) split by the /Root/SM_SMBuilding footprint (20 cm margin): 18 indoor + light grid /Root/SM_Light02 =
+  store lights (dimmer 0..100 %, power = lamps x 60 W x (0.05 + 0.95 x level) while on), 8 outdoor = outdoor lights
+  (on/off, lamps x 60 W); CinematicLight1 (intensity 0) counts nowhere; 30-min power history (unit tested).
+  `dt_store_lights.py` - Kit side: dims indoor lamps / switches outdoor lamps to 0 in the SESSION layer (overrides
+  removed on stop), remembers level + outdoor on/off in data/store_lights.json (not in version control), light
+  fixtures' power follows it (panels + bridge). dashboard/src/twin/lightsSim.ts = same
   model for `?demo` (keep in step). Camera 3 default = camera_rig.overview_pose(parking lot + building boxes).
 - `paths.py` - repo-relative locations of data file, stage and cameras.json (no omni imports).
 - `twin_bridge.py` - dashboard link over the stream: dtState (~1 s) / dtSelection out, dtCommand in

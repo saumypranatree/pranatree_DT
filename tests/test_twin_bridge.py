@@ -184,16 +184,27 @@ class CameraAndDimmerCommandTest(unittest.TestCase):
     def test_state_store_lights(self):
         import store_lights
 
-        m = store_lights.StoreLights(lamps=28, level=30)
-        m.sample(0.0, 19220.0)
+        m = store_lights.StoreLights(lamps=19, level=30)
+        out = store_lights.OutdoorLights(lamps=8, on=True)
+        m.sample(0.0, 19220.0, out.power_w)
         st = tb.build_state(None, [], OBJECTS, {}, "usd", 0.0, None, False, {}, {},
-                            store_lights=m.state(3.0, with_history=True))
+                            store_lights=m.state(3.0, with_history=True), outdoor_lights=out.state())
         sl = st["store_lights"]
         self.assertEqual((sl["level_pct"], sl["lamps"], sl["lamps_on"], sl["power_w"], sl["lumen"]),
-                         (30.0, 28, 28, 562.8, 10080))
-        self.assertEqual(sl["history"], {"t_s": [-3.0], "lighting_w": [562.8], "total_w": [19782.8]})
+                         (30.0, 19, 19, 381.9, 6840))
+        self.assertEqual(sl["history"], {"t_s": [-3.0], "lighting_w": [381.9], "total_w": [20081.9]})
+        self.assertEqual(st["outdoor_lights"], {"on": True, "lamps": 8, "power_w": 480.0, "lumen": 9600})
         json.dumps(st, allow_nan=False)
-        self.assertNotIn("store_lights", tb.build_state(None, [], OBJECTS, {}, "usd", 0.0, None, False, {}, {}))
+        bare = tb.build_state(None, [], OBJECTS, {}, "usd", 0.0, None, False, {}, {})
+        self.assertNotIn("store_lights", bare)
+        self.assertNotIn("outdoor_lights", bare)
+
+    def test_outdoor_lights_command(self):
+        for on in (True, False):
+            self.assertEqual(tb.validate_command({"cmd": "outdoor_lights", "on": on}), {"cmd": "outdoor_lights", "on": on})
+        for bad in ({"cmd": "outdoor_lights"}, {"cmd": "outdoor_lights", "on": 1}, {"cmd": "outdoor_lights", "on": "on"}):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                tb.validate_command(bad)
 
 
 class LightCommandTest(unittest.TestCase):

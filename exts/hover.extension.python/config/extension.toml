@@ -83,8 +83,9 @@ exts."hover.extension.python".environment_enabled = true
 exts."hover.extension.python".env_markers = true
 # Store sensor position "a,b" (stage units, floor plane); "" = aisle edge nearest the sales floor centre.
 exts."hover.extension.python".env_sensor_position = ""
-# Store lights dimmer (dt_store_lights.py / store_lights.py): one dimmer 0..100 % for all USD lamps of the stage + the
-# light grid /Root/SM_Light02 (dashboard "Store lights" button, dtCommand store_lights). Lamp intensities are scaled
-# in the session layer (100 % = as authored); the level is remembered in data/store_lights.json. Lighting power /
-# lumen use placeholder ratings (60 W, 1200 lm per lamp; dt_data.json light_defaults) and go into Total power.
+# Store lights (dt_store_lights.py / store_lights.py): USD lamps inside the building footprint + the light grid
+# /Root/SM_Light02 on one dimmer 0..100 % (dtCommand store_lights), lamps outside the building = outdoor lights, on/off
+# (dtCommand outdoor_lights); lamps with authored intensity 0 are ignored. Intensities are changed in the session layer
+# only (100 % / on = as authored); level + on/off are remembered in data/store_lights.json. Power / lumen use
+# placeholder ratings (60 W, 1200 lm per lamp; dt_data.json light_defaults) and go into Total power.
 exts."hover.extension.python".store_lights_enabled = true

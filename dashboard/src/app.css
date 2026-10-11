@@ -536,6 +536,11 @@ button:focus-visible, input:focus-visible, video:focus-visible, a:focus-visible 
 .lights-stats dt { font-size: 0.68rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
 .lights-stats dd { margin: 0; font-family: var(--font-head); font-weight: 700; font-size: 0.98rem; white-space: nowrap; }
 .lights-note { margin-top: 7px; font-size: var(--fs-xs); color: var(--text-muted); }
+.lights-outdoor, .lighting-outdoor { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 8px;
+  padding-top: 7px; border-top: 1px solid var(--border); }
+.lights-outdoor .tb-toggle, .lighting-outdoor .tb-toggle { padding-left: 0; }
+.lights-outdoor-val, .lighting-outdoor-val { font-size: var(--fs-xs); color: var(--text-2); white-space: nowrap; }
+.lighting-outdoor-val b { font-family: var(--font-head); font-size: 1rem; color: var(--text); }
 
 /* Camera menu (TwinToolbar > CameraMenu): opens to the right of its button (the camera group is on the left) */
 .cam-pop { width: 270px; left: -6px; right: auto; }

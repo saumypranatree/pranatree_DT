@@ -39,7 +39,9 @@ export function OverviewPage({ state, alerts, onShowAlert, navigate }: Props) {
       />
       <Kpi
         label="Total power" value={state ? fmt.dec(totalPower(state) / 1000, 1) : '-'} unit="kW"
-        sub={state?.store_lights ? `lights ${fmt.watts(state.store_lights.power_w)} · ${state.store_lights.level_pct ? `${Math.round(state.store_lights.level_pct)} %` : 'off'}` : 'fridges, vending, lights'}
+        sub={state?.store_lights
+          ? `lights ${fmt.watts(state.store_lights.power_w + (state.outdoor_lights?.power_w ?? 0))} · ${state.store_lights.level_pct ? `${Math.round(state.store_lights.level_pct)} %` : 'off'}`
+          : 'fridges, vending, lights'}
         onClick={() => navigate('fridges')}
       />
       <ClimateKpi state={state} onClick={() => navigate('environment')} />

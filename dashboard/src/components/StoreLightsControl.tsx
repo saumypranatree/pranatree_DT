@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { STORE_LIGHTS, type TwinCommand, type TwinStoreLights } from '../twin/types';
+import { STORE_LIGHTS, type TwinCommand, type TwinOutdoorLights, type TwinStoreLights } from '../twin/types';
 import { storeLightsAt } from '../lib/derived';
 import { fmt } from '../lib/names';
 import { Icon } from './Icon';
@@ -7,6 +7,7 @@ import { useKeepInView } from '../hooks/useKeepInView';
 
 interface Props {
   lights: TwinStoreLights | undefined;
+  outdoor: TwinOutdoorLights | undefined;
   send: (cmd: TwinCommand) => void;
   disabled: boolean;
 }
@@ -14,11 +15,13 @@ interface Props {
 const SEND_MS = 120;    // slider drags: at most one command per 120 ms (the lamps follow live in the twin)
 const PRESETS = [0, 30, 50, 75, 100];
 
-/** Toolbar button + popover: one dimmer for all store lamps (27 ceiling / outdoor lamps + light grid). The watts and
- * lumen shown follow the slider right away (same model as the twin) and are replaced by the twin's numbers. */
-export function StoreLightsControl({ lights, send, disabled }: Props) {
+/** Toolbar button + popover: one dimmer for the store lamps (indoor lamps + light grid) and the on / off switch of the
+ * outdoor lights. The watts and lumen shown follow the slider right away (same model as the twin) and are replaced by
+ * the twin's numbers. */
+export function StoreLightsControl({ lights, outdoor, send, disabled }: Props) {
   const [open, setOpen] = useState(false);
   const [local, setLocal] = useState<number | null>(null);
+  const [localOutdoor, setLocalOutdoor] = useState<boolean | null>(null);
   const pending = useRef<number | null>(null);
   const timer = useRef<number | null>(null);
   const ref = useRef<HTMLDivElement>(null);
@@ -27,6 +30,7 @@ export function StoreLightsControl({ lights, send, disabled }: Props) {
 
   // drop the optimistic value once the twin reports, unless a drag is still being sent
   useEffect(() => { if (timer.current == null) setLocal(null); }, [lights?.level_pct]);
+  useEffect(() => { setLocalOutdoor(null); }, [outdoor?.on]);
 
   useEffect(() => {
     if (!open) return;
@@ -56,6 +60,11 @@ export function StoreLightsControl({ lights, send, disabled }: Props) {
   if (!lights && !disabled) return null;   // twin extension without the dimmer (before 1.16): no button
   const shown = lights ? (local != null ? storeLightsAt(lights, local) : lights) : null;
   const level = Math.round(shown?.level_pct ?? 100);
+  const outdoorOn = localOutdoor ?? outdoor?.on ?? false;
+  const toggleOutdoor = () => {
+    setLocalOutdoor(!outdoorOn);
+    send({ cmd: 'outdoor_lights', on: !outdoorOn });
+  };
 
   return (
     <div className="tb-group tb-glow" ref={ref}>
@@ -94,6 +103,17 @@ export function StoreLightsControl({ lights, send, disabled }: Props) {
             <div><dt>Light</dt><dd>{fmt.int(shown.lumen)} lm</dd></div>
             <div><dt>Lamps on</dt><dd>{shown.lamps_on}/{shown.lamps}</dd></div>
           </dl>
+          {outdoor && (
+            <div className="lights-outdoor">
+              <button type="button" role="switch" aria-checked={outdoorOn} className={`tb-toggle ${outdoorOn ? 'on' : ''}`}
+                onClick={toggleOutdoor} title="Lamps outside the building (parking lot) - on / off">
+                <span className="tb-dot" />Outdoor lights
+              </button>
+              <span className="lights-outdoor-val">
+                {outdoor.lamps} lamps · {fmt.watts(outdoorOn ? outdoor.lamps * shown.rated_w_per_lamp : 0)}
+              </span>
+            </div>
+          )}
           <div className="lights-note">
             {fmt.int(shown.rated_w_per_lamp)} W / lamp placeholder · dimmed LEDs draw at least {Math.round(STORE_LIGHTS.standbyFraction * 100)} %
           </div>

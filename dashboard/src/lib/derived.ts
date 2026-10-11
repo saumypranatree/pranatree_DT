@@ -18,16 +18,21 @@ export function nonLightPower(state: TwinState): number {
   return Object.values(state.fixtures).reduce((s, f) => s + (f.type === 'light' ? 0 : f.power_w ?? 0), 0);
 }
 
-/** Lighting power: the store-lights dimmer (all lamps + light grid); older twins without it: the 'light' fixtures. */
+/** Store lighting power: the store-lights dimmer (indoor lamps + light grid); older twins: the 'light' fixtures. */
 export function lightingPower(state: TwinState): number {
   if (state.store_lights) return state.store_lights.power_w;
   return Object.values(state.fixtures).reduce((s, f) => s + (f.type === 'light' ? f.power_w ?? 0 : 0), 0);
 }
 
-/** Total power (docs/DASHBOARD_CONTRACT.md): non-light fixtures + store_lights.power_w - the light-grid fixture's own
- * power_w is already part of store_lights, so it is not counted twice. */
+/** Outdoor lights (parking lot / facade lamps, on / off); 0 for twins without them. */
+export function outdoorPower(state: TwinState): number {
+  return state.outdoor_lights?.power_w ?? 0;
+}
+
+/** Total power (docs/DASHBOARD_CONTRACT.md): non-light fixtures + store_lights.power_w + outdoor_lights.power_w - the
+ * light-grid fixture's own power_w is already part of store_lights, so it is not counted twice. */
 export function totalPower(state: TwinState): number {
-  return nonLightPower(state) + lightingPower(state);
+  return nonLightPower(state) + lightingPower(state) + outdoorPower(state);
 }
 
 export function avgStock(state: TwinState): number | null {

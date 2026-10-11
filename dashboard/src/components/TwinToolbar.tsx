@@ -155,7 +155,7 @@ export function TwinToolbar({ state, selection, send }: Props) {
       {(state?.store_lights || !state) && (
         <>
           <span className="tb-sep" />
-          <StoreLightsControl lights={state?.store_lights} send={send} disabled={disabled} />
+          <StoreLightsControl lights={state?.store_lights} outdoor={state?.outdoor_lights} send={send} disabled={disabled} />
         </>
       )}
       <span className="tb-sep" />

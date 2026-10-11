@@ -9,7 +9,7 @@
 import type { TwinClient, Unsubscribe } from './TwinClient';
 import { ALERTS, LIGHT_LIMITS } from './types';
 import { EnvSim } from './envSim';
-import { LightsSim } from './lightsSim';
+import { LightsSim, OutdoorSim } from './lightsSim';
 import type {
   TwinLighting,
   AisleStat, CheckoutStat, DtData, FixtureLive, TwinCommand, TwinSelection, TwinState, TwinStatus,
@@ -78,6 +78,7 @@ export class DemoClient implements TwinClient {
   private env: EnvSim | null = null;
   private envHistory = true;     // first state carries the environment history (as the twin does on connect)
   private lights = new LightsSim();
+  private outdoor = new OutdoorSim();
   private lightsHistory = true;  // same for the store-lights power history
   private stopped = false;
 
@@ -148,6 +149,9 @@ export class DemoClient implements TwinClient {
       case 'store_lights':
         this.lights.setLevel(command.level_pct);
         this.syncLightFixtures();
+        break;
+      case 'outdoor_lights':
+        this.outdoor.on = command.on;
         break;
       case 'reset_cameras':
         this.camera = { current: 'Camera 1', moving: true };
@@ -223,14 +227,16 @@ export class DemoClient implements TwinClient {
 
     // store lights: ratings from dt_data.json light_defaults (as the twin), 30 minutes of power history
     const defaults = (data as { light_defaults?: { power_w?: number; intensity_lm?: number } }).light_defaults;
-    if (defaults?.power_w != null && Number.isFinite(defaults.power_w)) this.lights.ratedW = defaults.power_w;
-    if (defaults?.intensity_lm != null && Number.isFinite(defaults.intensity_lm)) this.lights.lumenPerLamp = defaults.intensity_lm;
+    for (const sim of [this.lights, this.outdoor]) {
+      if (defaults?.power_w != null && Number.isFinite(defaults.power_w)) sim.ratedW = defaults.power_w;
+      if (defaults?.intensity_lm != null && Number.isFinite(defaults.intensity_lm)) sim.lumenPerLamp = defaults.intensity_lm;
+    }
     const base = this.otherPowerW();
-    this.lights.prefill(0, 1800, (t) => base * (1 + 0.012 * Math.sin(t / 97) + 0.006 * Math.sin(t / 23)));
+    this.lights.prefill(0, 1800, (t) => base * (1 + 0.012 * Math.sin(t / 97) + 0.006 * Math.sin(t / 23)), this.outdoor.powerW);
     this.syncLightFixtures();
   }
 
-  /** Power of every fixture that is not a light (Total power = this + store_lights.power_w). */
+  /** Power of every fixture that is not a light (Total power = this + store_lights.power_w + outdoor_lights.power_w). */
   private otherPowerW() {
     let w = 0;
     for (const f of this.fixtures.values()) if (f.live.type !== 'light' && f.live.power_w != null) w += f.live.power_w;
@@ -304,7 +310,7 @@ export class DemoClient implements TwinClient {
 
     if (this.moveTicks > 0 && --this.moveTicks === 0) this.camera = { ...this.camera, moving: false };
     this.syncLightFixtures();
-    this.lights.sample(t, this.otherPowerW());
+    this.lights.sample(t, this.otherPowerW(), this.outdoor.powerW);
 
     this.emitState(this.buildState());
   }
@@ -345,6 +351,7 @@ export class DemoClient implements TwinClient {
       perf: { render_fps: null, longest_stall_ms: null, profile: 'demo' },
       environment: this.envState(),
       store_lights: this.lightsState(),
+      outdoor_lights: this.outdoor.state(),
     };
   }
 

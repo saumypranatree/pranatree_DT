@@ -16,11 +16,11 @@ Envelope both ways: {"event_type": <str>, "payload": <object>}
     Kit -> web  "dtState"      TwinState, about once per second (and right after a browser connects)
     Kit -> web  "dtSelection"  TwinSelection, when the selected fixture changes
     web -> Kit  "dtCommand"    TwinCommand: focus / select / camera / save_camera / reset_cameras / layer / glow / light /
-                               store_lights / incident
+                               store_lights / outdoor_lights / incident
 TwinState.environment (simulated air temperature / humidity / CO2 + running incidents, dt_environment.py) carries
 the last 30 minutes ("history") only in the first state after a viewer connects; the dashboard keeps the rest.
-TwinState.store_lights (dimmer, lamps, power, lumen - dt_store_lights.py) carries its 30-minute power history the
-same way.
+TwinState.store_lights (indoor dimmer, lamps, power, lumen - dt_store_lights.py) carries its 30-minute power history the
+same way; TwinState.outdoor_lights (on/off, lamps, power, lumen) has none.
 
 Everything runs on Kit's main thread (update + message bus callbacks); USD changes only in the session layer
 (camera glide via dt_heatmap, selection). The top part of this file is pure Python (unit tested in
@@ -107,13 +107,15 @@ def static_live(entry):
 
 
 def build_state(sim, checkouts, objects, show, mode, glow, camera_current, camera_moving, perf, fixtures,
-                zone_titles=None, lighting=None, roof=None, environment=None, store_lights=None):
+                zone_titles=None, lighting=None, roof=None, environment=None, store_lights=None,
+                outdoor_lights=None):
     """TwinState dict (dashboard/src/twin/types.ts) from the running simulation.
 
     sim: store_sim.ShopSim or None (store not loaded yet -> zeros); checkouts: StoreLayout.checkouts;
     objects: dt_data.json "objects" (prim path -> entry); show: dt_heatmap._show; perf: dict with render_fps,
     longest_stall_ms, profile; fixtures: {path: FixtureLive}; environment: store_env.EnvModel.state() or None;
-    store_lights: store_lights.StoreLights.state() or None."""
+    store_lights: store_lights.StoreLights.state() or None; outdoor_lights: store_lights.OutdoorLights.state() or
+    None."""
     titles = zone_titles or ZONE_TITLES_FALLBACK
     by_name = paths_by_name(objects)
     state = {
@@ -134,6 +136,8 @@ def build_state(sim, checkouts, objects, show, mode, glow, camera_current, camer
         state["environment"] = environment
     if store_lights is not None:
         state["store_lights"] = store_lights
+    if outdoor_lights is not None:
+        state["outdoor_lights"] = outdoor_lights
     if lighting is not None:
         state["lighting"] = {"sun": bool(lighting.get("sun")), "intensity": _num(lighting.get("intensity"), 0) or 0.0,
                              "elevation_deg": _num(lighting.get("elevation_deg"), 1) or 0.0,
@@ -219,6 +223,10 @@ def validate_command(cmd):
         if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
             raise ValueError(f"store_lights: bad level_pct {v!r}")
         return {"cmd": "store_lights", "level_pct": max(0.0, min(100.0, float(v)))}
+    if name == "outdoor_lights":
+        if not isinstance(cmd.get("on"), bool):
+            raise ValueError(f"outdoor_lights: on must be true / false, got {cmd.get('on')!r}")
+        return {"cmd": "outdoor_lights", "on": cmd["on"]}
     if name == "reset_cameras":
         return {"cmd": "reset_cameras"}
     if name == "layer":
@@ -442,7 +450,18 @@ class TwinBridge:
             hm._rig.current if hm is not None else None, hm._rig.busy if hm is not None else False,
             perf, self._fixtures(_instance(dt_info_panels)), zone_titles=store_sim.ZONE_TITLES,
             lighting=self._lighting(), roof=self._roof(), environment=self._environment(dt_environment, with_history),
-            store_lights=self._store_lights(with_history))
+            store_lights=self._store_lights(with_history), outdoor_lights=self._outdoor_lights())
+
+    @staticmethod
+    def _outdoor_lights():
+        from . import dt_store_lights
+
+        lights = dt_store_lights.get()
+        try:
+            return lights.outdoor_state() if lights is not None else None
+        except Exception as exc:
+            _log(f"ERROR outdoor lights state failed: {exc}")
+            return None
 
     @staticmethod
     def _store_lights(with_history):
@@ -584,6 +603,12 @@ class TwinBridge:
             from . import dt_store_lights
 
             dt_store_lights.set_level(cmd["level_pct"])
+            self._send_now = True
+            return
+        if name == "outdoor_lights":
+            from . import dt_store_lights
+
+            dt_store_lights.set_outdoor(cmd["on"])
             self._send_now = True
             return
         if name == "incident":

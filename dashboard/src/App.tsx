@@ -87,7 +87,7 @@ export default function App() {
   let content: ReactNode;
   switch (route) {
     case 'shelves': content = <ShelvesPage state={state} data={data} selectedPath={selectedPath} onFocus={focus} />; break;
-    case 'fridges': content = <FridgesPage state={state} data={data} selectedPath={selectedPath} onFocus={focus} powerHistory={powerHistory} />; break;
+    case 'fridges': content = <FridgesPage state={state} data={data} selectedPath={selectedPath} onFocus={focus} powerHistory={powerHistory} send={send} />; break;
     case 'environment': content = <EnvironmentPage state={state} data={data} history={envHistory} selectedPath={selectedPath} onFocus={focus} />; break;
     case 'checkouts': content = <CheckoutsPage state={state} selectedPath={selectedPath} onFocus={focus} />; break;
     case 'zones': content = <ZonesPage state={state} onFocus={focus} />; break;

@@ -10,17 +10,26 @@
 - dtCommand `save_camera {name}`: the view on screen becomes that camera's pose (data/cameras.json,
   `CameraRig.save_view`, ignored while gliding). Dashboard: "Cam 3" button + camera menu ("Save current view as
   Cam 1 / 2 / 3", each with a confirmation).
-- Store lights dimmer (`store_lights.py` pure model + USD helpers, `dt_store_lights.py` Kit side, setting
-  `store_lights_enabled`): dtCommand `store_lights {level_pct}` scales the intensity of every USD lamp (27 SphereLights;
-  sky dome and sun excluded) in the SESSION layer relative to the authored value (100 % = no override; removed when the
-  extension stops). The level is remembered in data/store_lights.json (per user, ignored by version control).
-  Lamps = USD lamps + light grid /Root/SM_Light02 = 28; power = 28 x 60 W x (0.05 + 0.95 x level) while on
-  (100 % 1680 W, 30 % 562.8 W, 0 % 0 W), lumen = 28 x 1200 lm x level. TwinState `store_lights` (+ 30-minute power
-  history, 5 s steps, in the first state after a viewer connects). Light fixtures in the info panels /
-  TwinState.fixtures follow the dimmer (power per lamp, light-grid lumen); USD lamp panels show the dimmed intensity.
-- Dashboard: "Store lights" dimmer popover (lamp icon, presets, watts / lumen / lamps on), Total power = non-light
-  fixtures + store_lights.power_w, Lighting card + 30-minute lighting / total power charts on the Fridges page;
-  `?demo` simulates all of it (lightsSim.ts). New icons `lamp`, `cameraSave`.
+- Store lights + outdoor lights (`store_lights.py` pure model + USD helpers, `dt_store_lights.py` Kit side, setting
+  `store_lights_enabled`). USD lamps (sky dome / sun excluded) are split by position: inside the footprint of
+  /Root/SM_SMBuilding (bounding box, 20 cm inside its edge) = indoor, else outdoor; lamps with authored intensity 0
+  (/Root/CinematicLight1) count nowhere. Store stage: 18 indoor (the row behind the entrance facade ~50 cm inside the
+  box counts as indoor), 8 outdoor (parking-lot lamps at y -32 / -54 m), 1 off.
+  - dtCommand `store_lights {level_pct}`: indoor lamps' intensity = authored x level in the SESSION layer (100 % = no
+    override). Lamps = 18 + light grid /Root/SM_Light02 = 19; power = 19 x 60 W x (0.05 + 0.95 x level) while on
+    (100 % 1140 W, 30 % 381.9 W, 0 % 0 W), lumen = 19 x 1200 lm x level (22 800 / 6 840 / 0).
+  - dtCommand `outdoor_lights {on}`: off = intensity 0 in the SESSION layer, on = as authored; power 8 x 60 W = 480 W
+    when on, 0 off. TwinState `outdoor_lights`.
+  - Overrides are removed when the extension stops; level + outdoor on/off are remembered in data/store_lights.json
+    (per user, ignored by version control). TwinState `store_lights` (+ 30-minute power history, 5 s steps, in the
+    first state after a viewer connects; total_w includes the outdoor lights). Light fixtures in the info panels /
+    TwinState.fixtures follow the dimmer / switch (power per lamp, 0 for intensity-0 lamps, light-grid lumen); USD
+    lamp panels show the changed intensity.
+- Dashboard: "Store lights" popover (lamp icon, dimmer presets, watts / lumen / lamps on, Outdoor lights switch),
+  Total power = non-light fixtures + store_lights.power_w + outdoor_lights.power_w (KPI, charts, power by group),
+  Lighting card (with an Outdoor lights row + switch) + 30-minute store lighting / total power charts on the Fridges
+  page, "Store lights (19)" and "Outdoor lights (8)" in Power by group; `?demo` simulates all of it (lightsSim.ts).
+  New icons `lamp`, `cameraSave`.
 ### Not yet
 - The light grid's emissive material (Unreal material with an emissive texture) is not dimmed.
 
