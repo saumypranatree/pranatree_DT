@@ -1,5 +1,5 @@
 [package]
-version = "1.16.0"
+version = "1.17.0"
 category = "Simulation"
 title = "hover.extension.python"
 description = "Digital twin info panels: hover or select shelves, refrigerators, vending machine and lights to see their data"
@@ -50,8 +50,13 @@ exts."hover.extension.python".bridge_enabled = "auto"
 # Streaming lighting mode: "stage" (store lights + sky, see sky_light_intensity), "camera" (headlight),
 # "off", or "" to leave the viewport's Lighting menu as it is.
 exts."hover.extension.python".stream_lighting = "stage"
-# Streaming render profile: "fast" (DLSS performance, no indirect diffuse / AO, cheaper reflections and
-# sampled lighting - see perf_monitor.py) or "default" (the app's RTX settings).
+# Render profile (render_profiles.py, docs/LOOK_DEV.md):
+#   "fast"     streaming on the RTX 5060 laptop (~15 FPS): DLSS performance, no indirect diffuse / AO, cheaper
+#              reflections and sampled lighting. Applied only when streaming.
+#   "showcase" full RTX quality for screenshots / stronger GPUs (AWS): DLSS quality, indirect diffuse GI, ambient
+#              occlusion, reflections up to roughness 0.6, 4 direct-light samples. Applied when streaming AND in
+#              windowed runs (run.sh), e.g.  --/exts/hover.extension.python/stream_render_profile=showcase
+#   "default"  the app's own RTX settings.
 exts."hover.extension.python".stream_render_profile = "fast"
 # Store look, applied in the session layer when the store opens (the USD file is never changed):
 # hide the skylight glass over the shelves (it reflects the dark sky and hides the aisles from above),
@@ -60,6 +65,19 @@ exts."hover.extension.python".stream_render_profile = "fast"
 exts."hover.extension.python".hide_ceiling_glass = true
 exts."hover.extension.python".sky_light_intensity = 1000.0
 exts."hover.extension.python".hide_prims = ""
+# Look dev (docs/LOOK_DEV.md, session layer only, no render cost):
+# Background around the store. "black" = the dome lights (/Root/SkyLight, /Root/DomeLight - untextured, so they show
+# as a flat white backdrop) keep lighting the store exactly as before but are not seen by the camera (Kit light
+# attribute visibleInPrimaryRay = false); the RTX background colour (black) shows instead. "sky" = as authored.
+exts."hover.extension.python".sky_background = "black"
+# Colour temperature (kelvin) of the plain-white indoor lamps (10 lamps; the blue / yellow accent row behind the
+# entrance facade and the outdoor lamps keep their colours). 4500 = neutral retail LED white with a touch of warmth.
+# Hue only - brightness and the store-lights dimmer are unchanged. 0 = off (lamps as authored, pure white).
+exts."hover.extension.python".lamp_color_temperature = 4500.0
+# Shelf bodies (12 gondolas /Root/SM_Shelf_* + 2 bread shelves, material MI_Shelf01_Inst) in one constant colour
+# "r,g,b" (or one value for grey) in display / sRGB values 0..1 like a colour picker; products keep their colours.
+# 0.72 = neutral light grey, about as bright as the original (mint-tinted, green-striped) texture. "" = off.
+exts."hover.extension.python".shelf_color = "0.72,0.72,0.72"
 # Sun (session layer /DT_SceneLook/Sun, a UsdLux DistantLight; the export has none): afternoon daylight from the
 # west-south-west. It lights the facades / car park (building shadow on the ground) and falls through the skylight
 # over the shelf block (its glass is hidden, see hide_ceiling_glass): diagonal shelf shadows on the aisle floor.

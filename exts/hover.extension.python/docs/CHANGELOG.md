@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.17.0] - 2026-10-15
+### Added
+- Look dev (docs/LOOK_DEV.md), all in the session layer and removed on shutdown, no render cost:
+  - `sky_background` ("black" default | "sky"): the flat white backdrop was the two untextured dome lights
+    (/Root/DomeLight 1000 x 2^1, /Root/SkyLight raised to 1000 by sky_light_intensity). They get Kit's light
+    attribute `visibleInPrimaryRay = false` (as Kit's own "Default" lighting rig): they still light the store and
+    show in reflections, the camera sees the RTX background colour instead (`/rtx/background/source/color`, black by
+    default; set to black if an app config changed it, restored on shutdown).
+  - `lamp_color_temperature` (4500 K default, 0 = off): `inputs:enableColorTemperature` + `inputs:colorTemperature` on
+    the 10 plain-white indoor lamps; the blue / yellow accent row behind the entrance facade and the 8 outdoor lamps
+    keep their colours. Hue only (UsdLux normalises the blackbody colour to luminance 1); the store-lights dimmer
+    still scales `inputs:intensity` and its clear keeps the temperature (and vice versa).
+  - `shelf_color` ("0.72,0.72,0.72" sRGB default, "" = off): the 12 gondolas /Root/SM_Shelf_* + 2 bread shelves
+    (material MI_Shelf01_Inst, a mint-tinted light grey texture with a green strip) get a constant neutral grey:
+    their UsdPreviewSurface `inputs:diffuseColor` gets an explicit empty connection list + the linear colour.
+    Roughness / metallic / normal maps stay; products (own prims and materials) and the fridges (same material, not
+    under the shelf prefixes) are unchanged.
+- Render profile "showcase" (`stream_render_profile`, `render_profiles.py`): DLSS quality, indirect diffuse GI (2
+  samples, 2 bounces), ambient occlusion, reflections up to roughness 0.6, 2 reflection / 4 direct-light samples,
+  shadows on. Applied when streaming and also in windowed runs (screenshots). "fast" unchanged (streaming only).
+- tests/test_look_dev.py: session-layer-only edits, clear, dimmer interplay, setting parsing, profile keys.
+
 ## [1.16.0] - 2026-10-09
 ### Added
 - Camera 3 (parking lot + store): default = high view from the front right (south-east, 150 deg compass, 38 deg down)
