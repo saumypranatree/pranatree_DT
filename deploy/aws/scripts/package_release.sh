@@ -23,11 +23,11 @@ if ! grep -q "signalingPath" "$REPO/dashboard/src/twin/streamClient.ts"; then
 fi
 
 if (( BUILD )); then
-    say "building the dashboard (cloud settings: signalling over https port 443, path /signal) ..."
+    say "building the dashboard (cloud settings: signalling over https port 443, path /signal, 1920 x 1080 stream) ..."
     (
         cd "$REPO/dashboard"
         npm ci --no-audit --no-fund
-        VITE_TWIN_SIGNALING_PORT=443 VITE_TWIN_SIGNALING_PATH=/signal npm run build
+        VITE_TWIN_SIGNALING_PORT=443 VITE_TWIN_SIGNALING_PATH=/signal VITE_TWIN_STREAM_HEIGHT=1080 npm run build
     )
 fi
 [[ -f "$REPO/dashboard/dist/index.html" ]] || { say "dashboard/dist/index.html missing"; exit 1; }

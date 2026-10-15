@@ -34,9 +34,13 @@ import type { TwinCommand, TwinSelection, TwinState, TwinStatus } from './types'
 export interface StreamClientOptions {
   /** Signaling server host; default: ?server=<ip> URL parameter, else window.location.hostname. */
   server?: string;
-  /** Signaling port of Kit's livestream (default 49100). */
+  /** Signaling port of Kit's livestream. Default: ?signalPort=, else VITE_TWIN_SIGNALING_PORT, else the page's port
+   * (443) on an https page (cloud: Caddy proxies /signal to Kit), else 49100 (local). */
   signalingPort?: number;
-  /** Stream size / rate requested from Kit (default 1280 x 720 @ 30 - what the laptop GPU renders smoothly). */
+  /** Signaling URL path. Default: ?signalPath=, else VITE_TWIN_SIGNALING_PATH, else '/signal' on https, else none. */
+  signalingPath?: string;
+  /** Stream size / rate requested from Kit. Default 1280 x 720 @ 30 (what the laptop GPU renders smoothly);
+   * ?res=1080 or VITE_TWIN_STREAM_HEIGHT=1080 (cloud build) asks for 1920 x 1080. */
   width?: number;
   height?: number;
   fps?: number;
@@ -75,6 +79,28 @@ class Emitter<T extends unknown[]> {
   }
 }
 
+function pageParam(name: string): string | null {
+  return typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get(name);
+}
+
+const isHttps = () => typeof window !== 'undefined' && window.location.protocol === 'https:';
+
+function defaultSignalingPort(): number {
+  const p = Number(pageParam('signalPort')) || Number(import.meta.env.VITE_TWIN_SIGNALING_PORT);
+  if (p) return p;
+  return isHttps() ? Number(window.location.port) || 443 : 49100;
+}
+
+function defaultSignalingPath(): string {
+  return pageParam('signalPath') ?? import.meta.env.VITE_TWIN_SIGNALING_PATH ?? (isHttps() ? '/signal' : '');
+}
+
+/** 1080 -> 1920 x 1080, anything else -> 1280 x 720. */
+function defaultSize(): { width: number; height: number } {
+  const h = Number(pageParam('res')) || Number(import.meta.env.VITE_TWIN_STREAM_HEIGHT) || 720;
+  return h >= 1080 ? { width: 1920, height: 1080 } : { width: 1280, height: 720 };
+}
+
 function defaultServer(): string {
   if (typeof window === 'undefined') return 'localhost';
   return new URLSearchParams(window.location.search).get('server') ?? window.location.hostname;
@@ -105,7 +131,7 @@ export function classifyStartError(info: unknown, server: string): { status: Twi
   if (/(timeout|timed out|unreachable|refused|websocket|signal|network|failed to connect|no response|0xc0f2220|server)/.test(low)) {
     return {
       status: 'offline',
-      detail: `The digital twin is not reachable at ${server}. Is Isaac Sim running (scripts/run_stream.sh)? (${t})`,
+      detail: `The digital twin is not reachable at ${server}. Is the Isaac Sim twin running? (${t})`,
     };
   }
   return { status: 'error', detail: `The twin stream could not start: ${t}` };
@@ -130,9 +156,10 @@ class StreamClient implements TwinClient {
   constructor(options: StreamClientOptions) {
     this.opts = {
       server: options.server ?? defaultServer(),
-      signalingPort: options.signalingPort ?? 49100,
-      width: options.width ?? 1280,
-      height: options.height ?? 720,
+      signalingPort: options.signalingPort ?? defaultSignalingPort(),
+      signalingPath: options.signalingPath ?? defaultSignalingPath(),
+      width: options.width ?? defaultSize().width,
+      height: options.height ?? defaultSize().height,
       fps: options.fps ?? 30,
       maxReconnects: options.maxReconnects ?? 1,
       logLevel: options.logLevel ?? LogLevel.WARN,
@@ -195,6 +222,9 @@ class StreamClient implements TwinClient {
       videoElementId: video.id,
       signalingServer: this.opts.server,
       signalingPort: this.opts.signalingPort,
+      // cloud (https page): wss through the page's origin; ov-web-rtc only uses wss on port 443 or with forceWSS
+      signalingPath: this.opts.signalingPath || undefined,
+      forceWSS: isHttps(),
       width: this.opts.width,
       height: this.opts.height,
       fps: this.opts.fps,

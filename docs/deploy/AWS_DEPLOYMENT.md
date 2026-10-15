@@ -385,38 +385,20 @@ Service Quotas ([EC2 instance type quotas](https://docs.aws.amazon.com/ec2/lates
 Only files under `deploy/` and `docs/deploy/` were added. The application must change as follows before the cloud
 dashboard can work.
 
-- [ ] **1. Signalling through the HTTPS origin (blocker).** `dashboard/src/twin/streamClient.ts` now always uses
-  `signalingServer = location.hostname`, `signalingPort = 49100`, no path.
-  - On an `https://` page, ov-web-rtc would open `ws://host:49100`. Browsers block that as mixed content, and 49100 is
-    not open in the security group anyway.
-  - ov-web-rtc 6.7.0 builds the URL as `(secure ? "wss" : "ws")://server:port[/signalingPath]/sign_in?...` and uses
-    `secure` when `signalingPort === 443 || forceWSS` (checked in the package source:
-    `isSecure(){return!(443!==this._props.signalingPort&&!this._props.forceWSS)}`, plus the `DirectConfig` typings
-    for `signalingPath` and `forceWSS`).
-  - Proposed change: add the options `signalingPath` / `forceWSS`, and choose defaults from the page.
-    ```ts
-    // in the StreamClient constructor (sketch)
-    const params = new URLSearchParams(window.location.search);
-    const https = window.location.protocol === 'https:';
-    const envPort = Number(import.meta.env.VITE_TWIN_SIGNALING_PORT) || undefined;
-    this.opts.signalingPort = options.signalingPort
-        ?? (Number(params.get('signalPort')) || envPort || (https ? Number(window.location.port) || 443 : 49100));
-    this.opts.signalingPath = options.signalingPath
-        ?? params.get('signalPath') ?? import.meta.env.VITE_TWIN_SIGNALING_PATH ?? (https ? '/signal' : '');
-    // DirectConfig: signalingPath: this.opts.signalingPath || undefined, forceWSS: https
-    ```
-  - Local development (`http://localhost:5174`) must keep working unchanged.
-  - `package_release.sh` refuses to build until `streamClient.ts` mentions `signalingPath`. It sets
-    `VITE_TWIN_SIGNALING_PORT=443` and `VITE_TWIN_SIGNALING_PATH=/signal` at build time.
-- [ ] **2. Error text.** `classifyStartError()` says "Is Isaac Sim running (scripts/run_stream.sh)?". Make it neutral
-  for the cloud, for example "The digital twin is not running - start it (twin-ctl.sh start) and reload".
+- [x] **1. Signalling through the HTTPS origin - DONE.** `dashboard/src/twin/streamClient.ts` now takes
+  `signalingPort` / `signalingPath` and sets `forceWSS` on an https page (ov-web-rtc 6.7 `DirectConfig` options,
+  checked in `node_modules/@nvidia/ov-web-rtc/dist/ov-web-rtc.d.ts`). Defaults: URL `?signalPort=` / `?signalPath=`,
+  else `VITE_TWIN_SIGNALING_PORT` / `VITE_TWIN_SIGNALING_PATH` (set by `package_release.sh`: 443, `/signal`), else
+  the page's port + `/signal` on https, else `ws://<host>:49100` (local `http://localhost:5174` unchanged).
+- [x] **2. Error text - DONE.** Now "Is the Isaac Sim twin running?".
 - [ ] **3. Test basic auth with the WebSocket** in Chrome, Edge, Firefox and Safari (acceptance step 3).
   - If a browser does not send the credentials on the `wss://` upgrade (UNVERIFIED), switch to cookie-based auth for
     `/signal`, for example a Caddy `forward_auth` or a signed cookie set after the page login.
-- [ ] **4. Optional: stream size for the L40S.** `width / height / fps` default to 1280x720 at 30, tuned for the
-  laptop. On g6e, 1920x1080 is probably fine (UNVERIFIED; it raises the bitrate and the data-transfer cost).
-- [ ] **5. Optional: render profile.** The uncommitted extension 1.17 in the main checkout adds
-  `stream_render_profile = "showcase"` "for stronger GPUs (AWS)". Once committed, set it with
+- [x] **4. Stream size - DONE (user decision: 1080p).** The cloud build requests 1920 x 1080
+  (`VITE_TWIN_STREAM_HEIGHT=1080` in `package_release.sh`); any page can also ask with `?res=1080`. Local default stays
+  1280 x 720 (laptop GPU). Bitrate / data-transfer cost at 1080p UNVERIFIED until the first cloud run.
+- [ ] **5. Optional: render profile.** Extension 1.17 (committed) adds
+  `stream_render_profile = "showcase"` "for stronger GPUs (AWS)". Set it with
   `kit_extra_args = "--/exts/hover.extension.python/stream_render_profile=showcase"`. No code change is needed here.
 - [ ] **6. Commit `dashboard/`, `scripts/run_stream.sh` etc. to the branch that will be packaged.**
   `package_release.sh` packs the working tree.
@@ -520,7 +502,7 @@ dashboard can work.
 2. Choose the instance: g6e.2xlarge (NVIDIA-documented, about $2.95 per demo-hour) or benchmark g6.2xlarge (about
    $1.45 per demo-hour) first?
 3. Who builds and delivers the app bundle (`package_release.sh`) after the streamClient change, and from which
-   branch? `feature/extension_edit` currently holds the code, and extension 1.17 is uncommitted.
+   branch? `feature/extension_edit` currently holds the code (extension 1.17.0, pushed).
 4. Isaac Sim 5.0.0 docs are offline and 5.1 is marked unsupported. Should an upgrade be planned before the client
    relies on it long-term?
 5. Is 1280x720 at 30 fps enough on AWS, or should it be 1080p (more bandwidth and cost)?
