@@ -37,7 +37,8 @@ function compare(a: ShelfRow, b: ShelfRow, col: Col): number {
 }
 const rank = (r: ShelfRow) => (r.health === 'crit' ? 0 : r.health === 'warn' ? 1 : 2);
 
-/** Shelves + produce stands as one sortable, searchable table. Click a row to fly the twin camera there. */
+/** Shelves + produce stands as one sortable, searchable table. Click a row (shelf) to fly the twin camera there: the
+ * 'focus' command glides the camera and selects the shelf, so its info panel (stock, items) stays pinned in the twin. */
 export function ShelvesPage({ state, data, selectedPath, onFocus }: Props) {
   const [sort, setSort] = useState<{ col: Col; dir: Dir }>({ col: 'stock', dir: 1 });
   const [query, setQuery] = useState('');
@@ -66,6 +67,7 @@ export function ShelvesPage({ state, data, selectedPath, onFocus }: Props) {
             {all.length} shelves and produce stands · avg stock {fmt.pct(avg)} ·{' '}
             <span className={low ? 'tone-text-warn' : 'tone-text-good'}>{low ? `${low} low (below ${ALERTS.lowStockPercent}%)` : 'none low'}</span>
           </div>
+          <div className="subhead-note page-hint">click a shelf to show it in the twin - the camera flies there and its info panel stays pinned</div>
         </div>
         <label className="search">
           <Icon name="search" size={16} />

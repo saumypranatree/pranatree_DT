@@ -1,5 +1,6 @@
 import type { TwinStatus } from '../twin/types';
 import { Icon } from './Icon';
+import { routeHref } from '../hooks/useHashRoute';
 
 interface Props {
   status: TwinStatus;
@@ -8,6 +9,8 @@ interface Props {
   simTimeS: number | null;
   muted: boolean;
   onToggleMute: () => void;
+  /** the "How it works" page is open */
+  howActive: boolean;
 }
 
 const STATUS_TEXT: Record<TwinStatus, string> = {
@@ -18,7 +21,7 @@ const STATUS_TEXT: Record<TwinStatus, string> = {
   error: 'Error',
 };
 
-export function Header({ status, detail, demo, simTimeS, muted, onToggleMute }: Props) {
+export function Header({ status, detail, demo, simTimeS, muted, onToggleMute, howActive }: Props) {
   const tone = status === 'connected' ? (demo ? 'demo' : 'live') : status === 'connecting' ? 'pending' : 'down';
   const text = status === 'connected' && demo ? 'Demo data' : STATUS_TEXT[status];
   return (
@@ -31,6 +34,11 @@ export function Header({ status, detail, demo, simTimeS, muted, onToggleMute }: 
         </div>
       </div>
       <div className="header-right">
+        <a href={routeHref('how')} className={`how-btn ${howActive ? 'active' : ''}`} aria-current={howActive ? 'page' : undefined}
+          title="How the digital twin works - a short explanation">
+          <Icon name="info" size={18} />
+          <span className="how-btn-label">How it works</span>
+        </a>
         {simTimeS != null && (
           <div className="sim-clock" title="Time the simulated store has been open">
             <span className="sim-clock-label">Store open</span>

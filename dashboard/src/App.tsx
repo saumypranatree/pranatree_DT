@@ -17,6 +17,8 @@ import { FridgesPage } from './pages/FridgesPage';
 import { CheckoutsPage } from './pages/CheckoutsPage';
 import { ZonesPage } from './pages/ZonesPage';
 import { IconsPage } from './pages/IconsPage';
+import { SensorsPage } from './pages/SensorsPage';
+import { HowItWorksPage } from './pages/HowItWorksPage';
 
 // chosen once per page load: the client (and the <video> it streams into) must never be re-created
 const CLIENT = chooseClient();
@@ -29,11 +31,13 @@ function readMuted(): boolean {
 
 const HINT: Record<Route, string> = {
   overview: 'Click an object in the twin, or open a page on the left for details.',
-  shelves: 'Click a row to fly the camera to that shelf.',
+  shelves: 'Click a shelf to fly the camera there - its info panel stays pinned in the twin.',
   fridges: 'Click a door segment or a cabinet title to fly the camera there.',
   environment: 'Start a demo incident with "Incident" in the twin toolbar; click a temperature point to fly there.',
   checkouts: 'Click a counter to fly the camera there.',
   zones: 'Aisle ranks #1 / #2 / #3 are shown in the twin while this page is open.',
+  sensors: '',
+  how: '',
   icons: '',
 };
 
@@ -91,6 +95,8 @@ export default function App() {
     case 'environment': content = <EnvironmentPage state={state} data={data} history={envHistory} selectedPath={selectedPath} onFocus={focus} />; break;
     case 'checkouts': content = <CheckoutsPage state={state} selectedPath={selectedPath} onFocus={focus} />; break;
     case 'zones': content = <ZonesPage state={state} onFocus={focus} />; break;
+    case 'sensors': content = <SensorsPage />; break;
+    case 'how': content = <HowItWorksPage />; break;
     case 'icons': content = <IconsPage />; break;
     default: content = <OverviewPage state={state} alerts={alerts} onShowAlert={showAlert} navigate={navigate} />;
   }
@@ -98,7 +104,7 @@ export default function App() {
   return (
     <div className="app">
       <Header status={status} detail={statusDetail} demo={CLIENT.demo} simTimeS={state?.sim_time_s ?? null}
-        muted={muted} onToggleMute={toggleMute} />
+        muted={muted} onToggleMute={toggleMute} howActive={route === 'how'} />
       <AlertToasts alerts={alerts} ready={ready} muted={muted} onShow={showAlert} />
       <Sidebar route={route} badges={badges} />
       {/* The twin panel keeps its place in the tree on every page (only the layout class changes), so React never

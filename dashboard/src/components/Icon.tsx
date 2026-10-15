@@ -34,6 +34,19 @@ const PATHS = {
   /** save the current view as a camera: camera body with a plus */
   cameraSave: 'M2 9h3l1.8-2.7h4.4L13 9h3v11H2zM9 17.7a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM19.5 2.5v6M16.5 5.5h6',
 
+  /** IoT sensors page: sensor node sending radio waves to both sides */
+  sensor: 'M12 13.5a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3zM8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7'
+    + 'M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8',
+  /** computer vision: eye inside camera-frame corners */
+  vision: 'M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3'
+    + 'M6.5 12c1.5-2.6 3.3-4 5.5-4s4 1.4 5.5 4c-1.5 2.6-3.3 4-5.5 4s-4-1.4-5.5-4zM12 13.4a1.4 1.4 0 1 0 0-2.8 1.4 1.4 0 0 0 0 2.8z',
+  /** "How it works" page: i in a circle */
+  info: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5.5M12 7.5v.5',
+  /** electrical power: lightning bolt */
+  power: 'M13 2L4.5 13.5H11L10 22l8.5-11.5H12z',
+  /** cloud deployment */
+  cloud: 'M7 19a4.5 4.5 0 0 1-.6-8.96 6 6 0 0 1 11.4-1.5A5.25 5.25 0 0 1 17.25 19z',
+
   // ---- store environment (readings)
   /** relative humidity: drop with a water-level wave */
   humidity: 'M12 3C9.2 6.7 6 10.4 6 14.2a6 6 0 0 0 12 0C18 10.4 14.8 6.7 12 3zM8.7 15.3c1.1-.9 2.3-.9 3.3 0s2.2.9 3.3 0',
