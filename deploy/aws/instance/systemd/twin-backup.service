@@ -1,0 +1,7 @@
+[Unit]
+Description=Back up the twin's data/ files to S3
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/opt/twin/deploy/twin-data.sh backup

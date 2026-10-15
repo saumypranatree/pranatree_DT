@@ -1,0 +1,84 @@
+# The twin on the GPU instance: official Isaac Sim 5.0.0 container (unchanged image, the repo is bind-mounted)
+# + Caddy. Started by twin.service:
+#   docker compose --project-name twin --env-file /opt/twin/run/compose.env -f /opt/twin/deploy/docker-compose.yml up -d
+# Host network for both: Kit's livestream (49100/tcp signalling, 47998/udp media) must see the real interface,
+# and Caddy reaches the signalling port on 127.0.0.1.
+name: twin
+
+services:
+  isaac:
+    image: ${TWIN_ISAAC_IMAGE}
+    container_name: twin-isaac
+    network_mode: host
+    runtime: nvidia
+    # The image's ENTRYPOINT is '/bin/sh -c /isaac-sim/runheadless.sh' (shell form: ignores extra arguments),
+    # so it is replaced by twin-entrypoint.sh, which calls the same runheadless.sh with our arguments.
+    entrypoint: ["/bin/sh", "/opt/twin-deploy/twin-entrypoint.sh"]
+    environment:
+      ACCEPT_EULA: "Y"          # NVIDIA Omniverse License Agreement - accepted by the account owner (see docs)
+      # PRIVACY_CONSENT not set = no opt-in to NVIDIA's data collection
+      TWIN_PUBLIC_IP: ${TWIN_PUBLIC_IP}
+      TWIN_KIT_EXTRA_ARGS: ${TWIN_KIT_EXTRA_ARGS:-}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    volumes:
+      # the repo (app bundle): extension, data, stage
+      - /opt/twin/app:/twin:ro
+      - /opt/twin/app/data:/twin/data:rw          # the extension writes cameras.json / store_lights.json
+      - /opt/twin/stage:/twin/stage:ro
+      - /opt/twin/deploy/twin-entrypoint.sh:/opt/twin-deploy/twin-entrypoint.sh:ro
+      # caches + logs (paths from NVIDIA's Isaac Sim 5.0.0 container docs) - kept across restarts
+      - /opt/twin/cache/kit:/isaac-sim/kit/cache:rw
+      - /opt/twin/cache/ov:/root/.cache/ov:rw
+      - /opt/twin/cache/pip:/root/.cache/pip:rw
+      - /opt/twin/cache/glcache:/root/.cache/nvidia/GLCache:rw
+      - /opt/twin/cache/computecache:/root/.nv/ComputeCache:rw
+      - /opt/twin/cache/logs:/root/.nvidia-omniverse/logs:rw
+      - /opt/twin/cache/data:/root/.local/share/ov/data:rw
+      - /opt/twin/cache/documents:/root/Documents:rw
+    restart: on-failure:2       # a rare crash while the stage loads -> one more try (like start_all.sh)
+    stop_grace_period: 30s
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${TWIN_REGION}
+        awslogs-group: ${TWIN_LOG_GROUP}
+        awslogs-create-group: "false"
+        awslogs-stream: ${TWIN_INSTANCE_ID}/isaac
+        mode: non-blocking
+        max-buffer-size: 4m
+
+  caddy:
+    image: ${TWIN_CADDY_IMAGE}
+    container_name: twin-caddy
+    network_mode: host
+    environment:
+      TWIN_SITE_ADDRESS: ${TWIN_SITE_ADDRESS}
+      TWIN_TLS: ${TWIN_TLS:-}
+      TWIN_CADDY_GLOBAL: ${TWIN_CADDY_GLOBAL:-}
+    volumes:
+      - /opt/twin/deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - /opt/twin/run/auth.caddy:/etc/caddy/auth.caddy:ro
+      - /opt/twin/app/dashboard/dist:/srv/dashboard:ro
+      - /opt/twin/app/data:/srv/data:ro
+      - caddy_data:/data           # certificates (Let's Encrypt account + certs, or the internal CA)
+      - caddy_config:/config
+    restart: unless-stopped
+    logging:
+      driver: awslogs
+      options:
+        awslogs-region: ${TWIN_REGION}
+        awslogs-group: ${TWIN_LOG_GROUP}
+        awslogs-create-group: "false"
+        awslogs-stream: ${TWIN_INSTANCE_ID}/caddy
+        mode: non-blocking
+        max-buffer-size: 4m
+
+volumes:
+  caddy_data:
+  caddy_config:

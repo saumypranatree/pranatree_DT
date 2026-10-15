@@ -1,0 +1,9 @@
+# Terraform working files + state (the state can contain secrets - keep it out of git)
+terraform/.terraform/
+terraform/*.tfstate
+terraform/*.tfstate.*
+terraform/terraform.tfvars
+terraform/*.auto.tfvars
+terraform/crash.log
+# app bundles built by scripts/package_release.sh
+dist/

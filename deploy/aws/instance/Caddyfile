@@ -1,0 +1,56 @@
+# Caddy: HTTPS + password for the dashboard, and the WebRTC signalling of Isaac Sim behind the same origin.
+# Values come from the container environment (written by twin-prepare.sh into /opt/twin/run/compose.env):
+#   TWIN_SITE_ADDRESS   twin.example.com   or   https://<elastic-ip>
+#   TWIN_TLS            ""  (automatic Let's Encrypt for a domain)   or   "tls internal"  (self-signed, IP only)
+#   TWIN_CADDY_GLOBAL   "email you@example.com" or ""
+# The password hash is NOT in the environment: twin-prepare.sh writes /opt/twin/run/auth.caddy (mode 0600).
+{
+	{$TWIN_CADDY_GLOBAL}
+	admin off
+}
+
+{$TWIN_SITE_ADDRESS} {
+	{$TWIN_TLS}
+
+	# unauthenticated liveness probe for twin-ctl.sh (says nothing about Isaac Sim)
+	handle /healthz {
+		respond "ok" 200
+	}
+
+	@protected not path /healthz
+	import /etc/caddy/auth.caddy
+
+	# WebRTC signalling: wss://<host>/signal/sign_in?... -> ws://127.0.0.1:49100/sign_in?...
+	# (Isaac Sim 5.0 livestream signalling port; not reachable from outside, the security group does not open it)
+	handle_path /signal/* {
+		reverse_proxy 127.0.0.1:49100 {
+			header_up -Authorization # the dashboard password is not passed on to Kit
+		}
+	}
+
+	# Live store data file, read on every request (same as the Vite dev server's /data/dt_data.json)
+	handle /data/dt_data.json {
+		root * /srv
+		header Cache-Control "no-store"
+		file_server
+	}
+
+	# The built dashboard (dashboard/dist); hash routes (#/shelves ...) need no server rewrites
+	handle {
+		root * /srv/dashboard
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "no-referrer"
+		-Server
+	}
+
+	log {
+		output stdout
+		format json
+	}
+}

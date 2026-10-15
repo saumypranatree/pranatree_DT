@@ -1,0 +1,27 @@
+# Copy to terraform.tfvars (not in git) and fill in.
+
+region        = "ap-south-1"
+name_prefix   = "supermarket-twin"
+instance_type = "g6e.2xlarge"
+
+# Phase 1: false (bucket, secret, logs). Upload app bundle + stage zip, set the password. Phase 2: true.
+create_instance = false
+
+# Public IPv4 of the people who watch the demo (dashboard + video). Find yours: curl https://checkip.amazonaws.com
+allowed_cidrs = ["203.0.113.10/32"]
+
+# Optional: a DNS name for a trusted certificate (A record -> the Elastic IP).
+domain_name     = ""
+route53_zone_id = ""
+acme_email      = ""
+
+dashboard_user = "twin"
+# dashboard_password: leave unset; set it with 'aws secretsmanager put-secret-value' (runbook step 4).
+
+max_runtime_hours    = 4
+nightly_stop_enabled = true
+nightly_stop_cron    = "cron(0 22 * * ? *)" # 22:00
+nightly_stop_timezone = "Asia/Kolkata"
+
+budget_monthly_usd = 0
+budget_email       = ""

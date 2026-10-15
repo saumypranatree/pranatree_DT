@@ -1,0 +1,20 @@
+[Unit]
+Description=Supermarket digital twin (Isaac Sim 5.0 container + Caddy)
+Wants=network-online.target
+After=network-online.target docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# the first start of a new instance pulls the Isaac Sim image (~7.6 GB compressed) and the stage (~830 MB)
+TimeoutStartSec=3600
+TimeoutStopSec=180
+ExecStartPre=/usr/local/sbin/twin-sync-deploy
+ExecStartPre=/opt/twin/deploy/twin-prepare.sh
+ExecStart=/usr/bin/docker compose --project-name twin --env-file /opt/twin/run/compose.env -f /opt/twin/deploy/docker-compose.yml up -d --remove-orphans
+ExecStop=/usr/bin/docker compose --project-name twin --env-file /opt/twin/run/compose.env -f /opt/twin/deploy/docker-compose.yml down
+ExecStopPost=/opt/twin/deploy/twin-data.sh backup
+
+[Install]
+WantedBy=multi-user.target
