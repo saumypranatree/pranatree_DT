@@ -40,12 +40,16 @@ from isaacsim.gui.components.element_wrappers import ScrollingWindow
 from isaacsim.gui.components.menu import MenuItemDescription
 from omni.kit.menu.utils import add_menu_items, remove_menu_items
 
-from . import dt_environment, dt_heatmap, dt_info_panels, dt_store_lights, paths, perf_monitor, scene_look, twin_bridge
+from . import (dt_environment, dt_heatmap, dt_info_panels, dt_store_lights, paths, perf_monitor, scene_look, store_lights,
+               twin_bridge)
 from .global_variables import EXTENSION_DESCRIPTION, EXTENSION_TITLE
 from .ui_builder import UIBuilder
 
 
 SKY_LIGHT_PRIM = "/Root/SkyLight"   # sky dome of the Unreal export (intensity 0 in the file)
+# RTX background colour, used when no dome light is seen by the camera (omni.usd.schema.render_settings.rtx:
+# omni:rtx:background:source:color, default (0, 0, 0), carb path below)
+BACKGROUND_COLOR_SETTING = "/rtx/background/source/color"
 _SETTINGS_NAMES = ("hover.extension.python",)  # name used in config/extension.toml [settings]
 
 
@@ -98,17 +102,26 @@ class Extension(omni.ext.IExt):
         self._stream_insights = _flag(_setting(ext_id, "stream_show_insights", False))
         self._lit_stage = None
         perf_monitor.start()     # "[perf]" FPS / stall log every 5 s + Store Insights line
+        profile = str(_setting(ext_id, "stream_render_profile", "default") or "default").strip().lower()
         if _setting(ext_id, "stream_layout", False):
-            perf_monitor.apply_profile(str(_setting(ext_id, "stream_render_profile", "default") or "default"))
+            perf_monitor.apply_profile(profile)
             dt_heatmap.set_stream_layout(True, show_window=self._stream_insights)
             self._layout_task = asyncio.ensure_future(self._apply_stream_layout())
+        elif profile == "showcase":
+            perf_monitor.apply_profile(profile)     # windowed screenshots: only "showcase" (fast is for the stream)
 
         # Look of the store (session layer only): hide the skylight glass, optional sky brightness
         self._hide_glass = bool(_setting(ext_id, "hide_ceiling_glass", True))
         self._sky = float(_setting(ext_id, "sky_light_intensity", -1.0))
         self._hide_prims = [x.strip() for x in str(_setting(ext_id, "hide_prims", "") or "").split(",") if x.strip()]
         self._sun = scene_look.sun_settings(lambda key, default: _setting(ext_id, key, default))
+        # Look dev 1.17 (docs/LOOK_DEV.md): black background (domes still light), lamp colour temperature, shelf grey
+        self._sky_background = scene_look.sky_background(_setting(ext_id, "sky_background", "black"))
+        self._lamp_kelvin = scene_look.lamp_temperature(_setting(ext_id, "lamp_color_temperature", 0))
+        self._shelf_rgb = scene_look.shelf_color(_setting(ext_id, "shelf_color", ""))
         self._look_touched = []
+        self._look_props = []        # [(paths, property names)] removed again on shutdown (scene_look.clear_properties)
+        self._saved_bg_color = None  # /rtx/background/source/color before we set it black
         self._look_stage = None
         self._stage_sub = omni.usd.get_context().get_stage_event_stream().create_subscription_to_pop(
             self._on_stage_event, name="hover.extension.python.scene_look"
@@ -177,6 +190,13 @@ class Extension(omni.ext.IExt):
         stage = omni.usd.get_context().get_stage()
         if stage is not None and self._look_touched:
             scene_look.clear(stage, self._look_touched)
+        if stage is not None:
+            for paths, names in self._look_props:
+                scene_look.clear_properties(stage, paths, names)
+        self._look_props = []
+        if self._saved_bg_color is not None:
+            carb.settings.get_settings().set(BACKGROUND_COLOR_SETTING, self._saved_bg_color)
+            self._saved_bg_color = None
         twin_bridge.stop()
         dt_store_lights.stop()      # removes the dimmer's session-layer overrides
         dt_environment.stop()
@@ -317,6 +337,42 @@ class Extension(omni.ext.IExt):
                               f"/rtx/shadows/enabled = {shadows}")
         except Exception as exc:
             carb.log_error(f"[{EXTENSION_TITLE}] could not apply the store look: {exc}")
+        self._look_props = []
+        self._apply_look_dev(stage)
+
+    def _apply_look_dev(self, stage):
+        """docs/LOOK_DEV.md, session layer only: dome lights hidden from the camera (black background, same lighting),
+        colour temperature on the plain-white indoor lamps, constant grey on the shelf bodies."""
+        settings = carb.settings.get_settings()
+        try:
+            if self._sky_background == "black":
+                domes = scene_look.set_dome_background(stage, scene_look.dome_lights(stage), False)
+                self._look_props.append((domes, [scene_look.PRIMARY_RAY_ATTR]))
+                bg = settings.get(BACKGROUND_COLOR_SETTING)
+                if bg is not None and any(abs(float(c)) > 1e-6 for c in bg) and self._saved_bg_color is None:
+                    self._saved_bg_color = list(bg)
+                    settings.set(BACKGROUND_COLOR_SETTING, [0.0, 0.0, 0.0])
+                carb.log_warn(f"[{EXTENSION_TITLE}] sky background black: {scene_look.PRIMARY_RAY_ATTR} = false on "
+                              f"{domes} (session layer), {BACKGROUND_COLOR_SETTING} was {bg}")
+        except Exception as exc:
+            carb.log_error(f"[{EXTENSION_TITLE}] sky background: {exc}")
+        try:
+            if self._lamp_kelvin is not None:
+                indoor, _outdoor, _off = store_lights.split_lamps(stage, dt_heatmap.BUILDING_PRIM)
+                lamps = scene_look.set_lamp_temperature(stage, scene_look.white_lamps(stage, indoor), self._lamp_kelvin)
+                self._look_props.append((lamps, list(scene_look.LAMP_TEMPERATURE_PROPS)))
+                carb.log_warn(f"[{EXTENSION_TITLE}] lamp colour temperature {self._lamp_kelvin:.0f} K on {len(lamps)} "
+                              f"white indoor lamps (session layer): {lamps}")
+        except Exception as exc:
+            carb.log_error(f"[{EXTENSION_TITLE}] lamp colour temperature: {exc}")
+        try:
+            if self._shelf_rgb is not None:
+                shaders = scene_look.set_shelf_color(stage, scene_look.shelf_surface_shaders(stage), self._shelf_rgb)
+                self._look_props.append((shaders, [scene_look.SHELF_COLOR_PROP]))
+                carb.log_warn(f"[{EXTENSION_TITLE}] shelf colour (linear) {tuple(round(c, 3) for c in self._shelf_rgb)} "
+                              f"on {len(shaders)} shelf materials (session layer)")
+        except Exception as exc:
+            carb.log_error(f"[{EXTENSION_TITLE}] shelf colour: {exc}")
 
     # ---------------------------------------------------------------- window
     def _menu_callback(self):

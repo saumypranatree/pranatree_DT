@@ -3,8 +3,9 @@
     * Every LOG_S seconds: renderer FPS (viewport_api.fps - what the HUD shows), app-loop FPS, the longest
       gap between two app frames (stalls / freezes) and how long this extension's per-frame work took
       (modules call record()). Logged as "[perf] ..." and shown in Store Insights (summary()).
-    * apply_profile("fast"): lighter RTX real-time settings (DLSS performance, no indirect diffuse / AO,
-      cheaper reflections and sampled lighting). The previous values are restored by stop().
+    * apply_profile("fast" | "showcase"): RTX settings of render_profiles.py ("fast": DLSS performance, no indirect
+      diffuse / AO, cheaper reflections and sampled lighting; "showcase": full quality for screenshots / strong GPUs).
+      The previous values are restored by stop().
 """
 
 import time
@@ -13,17 +14,9 @@ import carb
 import carb.settings
 import omni.kit.app
 
-LOG_S = 5.0
+from .render_profiles import FAST_PROFILE, SHOWCASE_PROFILE, profile_name, profile_settings  # noqa: F401
 
-# "fast" render profile: setting -> value. Only keys that exist in Kit 107 (omni.rtx.settings.core).
-FAST_PROFILE = {
-    "/rtx/post/dlss/execMode": 0,                               # DLSS: performance (render smaller, upscale)
-    "/rtx/indirectDiffuse/enabled": False,                      # no bounced light (largest RT cost)
-    "/rtx/ambientOcclusion/enabled": False,
-    "/rtx/reflections/maxRoughness": 0.3,                       # ray-traced reflections only on shiny surfaces
-    "/rtx/reflections/sampledLighting/samplesPerPixel": 1,
-    "/rtx/directLighting/sampledLighting/samplesPerPixel": 1,   # 27 store lights -> sampled lighting
-}
+LOG_S = 5.0
 
 _sub = None
 _saved = {}
@@ -85,18 +78,21 @@ def summary():
 
 
 def apply_profile(name):
-    """'fast' = FAST_PROFILE (previous values saved); anything else = keep the app's settings."""
+    """'fast' / 'showcase' = render_profiles.PROFILES (previous values saved); anything else = keep the app's
+    settings."""
     global _profile
     restore_profile()
-    if name != "fast":
+    name = profile_name(name)
+    values = profile_settings(name)
+    if not values:
         _profile = "default"
         return
     settings = carb.settings.get_settings()
-    for key, value in FAST_PROFILE.items():
+    for key, value in values.items():
         _saved[key] = settings.get(key)
         settings.set(key, value)
-    _profile = "fast"
-    carb.log_warn(f"[perf] render profile 'fast': {FAST_PROFILE}")
+    _profile = name
+    carb.log_warn(f"[perf] render profile '{name}': {values}")
 
 
 def restore_profile():

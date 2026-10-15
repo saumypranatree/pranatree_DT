@@ -8,9 +8,19 @@ Everything is authored in the SESSION layer and removed again by clear(): the us
     * hide: make any prim invisible (setting hide_prims).
     * add_sun: a distant light (sun) at a fixed afternoon direction, so the store gets daylight with shadows
       (the export has no sun, only the sky dome lights).
+    * set_dome_background: the dome lights (/Root/SkyLight + /Root/DomeLight, both untextured -> a flat white
+      backdrop) stay lights but are not seen by the camera: Kit's `visibleInPrimaryRay` light attribute, the same one
+      Kit's own "Default" lighting rig authors. The background is then the RTX background colour (black by default).
+    * set_lamp_temperature: colour temperature on the plain-white indoor lamps (hue only; UsdLux normalises the
+      blackbody colour to luminance 1, so brightness and the store-lights dimmer's intensity are untouched).
+    * set_shelf_color: constant diffuse colour on the shelf bodies' UsdPreviewSurface (its base-colour texture
+      disconnected in the session layer; roughness / metallic / normal maps kept). Products are separate prims.
+    * clear_properties: remove exactly the properties above again (never the dimmer's inputs:intensity).
+See docs/LOOK_DEV.md for the values and where each attribute name was verified.
 """
 
 import math
+import os
 
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdLux, UsdShade
 
@@ -156,6 +166,205 @@ def hide(stage, path):
     with _session(stage):
         UsdGeom.Imageable(prim).MakeInvisible()
     return True
+
+
+# ------------------------------------------------------------------ sky background (dome lights not seen by the camera)
+PRIMARY_RAY_ATTR = "visibleInPrimaryRay"   # Kit light attribute, not part of the UsdLux schema (bool, default true
+                                           # for dome / distant lights in Kit's light property widget)
+
+
+def _is_dome(prim):
+    return prim.IsA(UsdLux.DomeLight) or (hasattr(UsdLux, "DomeLight_1") and prim.IsA(UsdLux.DomeLight_1))
+
+
+def dome_lights(stage):
+    """Paths of the stage's dome lights (Kit's /OmniverseKit_* and our /DT_* prims skipped)."""
+    out = []
+    for prim in stage.Traverse():
+        path = str(prim.GetPath())
+        if path.startswith("/OmniverseKit") or path.startswith("/DT_"):
+            continue
+        if _is_dome(prim):
+            out.append(path)
+    return out
+
+
+def sky_background(value):
+    """Setting sky_background -> "black" (domes light the scene but are not seen) or "sky" (as authored)."""
+    return "sky" if str(value or "").strip().lower() == "sky" else "black"
+
+
+def set_dome_background(stage, paths, visible):
+    """visibleInPrimaryRay = `visible` on the dome lights `paths` (session layer). Lighting is unchanged.
+    Returns the paths changed."""
+    done = []
+    with _session(stage):
+        for path in paths:
+            prim = stage.GetPrimAtPath(path)
+            if not prim or not _is_dome(prim):
+                continue
+            prim.CreateAttribute(PRIMARY_RAY_ATTR, Sdf.ValueTypeNames.Bool, custom=False).Set(bool(visible))
+            done.append(path)
+    return done
+
+
+# ------------------------------------------------------------------ lamp colour temperature
+TEMPERATURE_RANGE = (1000.0, 10000.0)      # UsdLux inputs:colorTemperature valid range
+
+
+def white_lamps(stage, paths, tol=0.01):
+    """The lamps among `paths` whose colour is plain white (1, 1, 1) and that have no colour temperature of their own:
+    the general store lighting. Tinted accent lamps (the blue / yellow row behind the entrance facade) are left out."""
+    out = []
+    for path in paths:
+        prim = stage.GetPrimAtPath(path)
+        if not prim:
+            continue
+        light = UsdLux.LightAPI(prim)
+        color = light.GetColorAttr().Get()
+        enabled = light.GetEnableColorTemperatureAttr().Get()
+        if color is None or enabled:
+            continue
+        if all(abs(float(c) - 1.0) <= tol for c in color):
+            out.append(path)
+    return out
+
+
+def lamp_temperature(value):
+    """Setting lamp_color_temperature -> kelvin (clamped to TEMPERATURE_RANGE) or None (0 / "" / bad = off)."""
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(v) or v <= 0.0:
+        return None
+    return max(TEMPERATURE_RANGE[0], min(TEMPERATURE_RANGE[1], v))
+
+
+def set_lamp_temperature(stage, paths, kelvin):
+    """inputs:enableColorTemperature = true + inputs:colorTemperature = kelvin on the lamps `paths` (session layer).
+    inputs:intensity (the store-lights dimmer's attribute) is not touched. Returns the paths changed."""
+    done = []
+    with _session(stage):
+        for path in paths:
+            prim = stage.GetPrimAtPath(path)
+            if not prim:
+                continue
+            light = UsdLux.LightAPI(prim)
+            light.CreateEnableColorTemperatureAttr().Set(True)
+            light.CreateColorTemperatureAttr().Set(float(kelvin))
+            done.append(path)
+    return done
+
+
+LAMP_TEMPERATURE_PROPS = ("inputs:enableColorTemperature", "inputs:colorTemperature")
+
+
+# ------------------------------------------------------------------ shelf colour
+SHELF_PRIM_PREFIXES = ("/Root/SM_Shelf_", "/Root/SM_BreadShelf")   # the 12 gondolas + the 2 bakery bread shelves
+SHELF_MATERIAL_ASSETS = ("MI_Shelf01_Inst",)   # their (only) material; the fridge bodies use it too but are not
+                                               # under the prefixes, so they keep their look
+SHELF_COLOR_PROP = "inputs:diffuseColor"
+
+
+def _referenced_assets(prim):
+    """Basenames without extension of every asset `prim` references (any layer of its prim stack)."""
+    names = set()
+    for spec in prim.GetPrimStack():
+        ops = spec.referenceList
+        for ref in list(ops.explicitItems) + list(ops.prependedItems) + list(ops.appendedItems):
+            if ref.assetPath:
+                names.add(os.path.splitext(os.path.basename(ref.assetPath))[0])
+    return names
+
+
+def shelf_surface_shaders(stage, prefixes=SHELF_PRIM_PREFIXES, material_assets=SHELF_MATERIAL_ASSETS):
+    """UsdPreviewSurface shaders (paths) of the materials bound to the prims under `prefixes` (path prefixes of
+    top-level prims) whose material references one of `material_assets`."""
+    out = []
+    for prefix in prefixes:
+        parent = stage.GetPrimAtPath(Sdf.Path(prefix.rstrip("/")).GetParentPath())
+        if not parent:
+            continue
+        for top in parent.GetChildren():
+            if not str(top.GetPath()).startswith(prefix):
+                continue
+            for prim in Usd.PrimRange(top):
+                if not (prim.IsA(UsdGeom.Gprim) or prim.IsA(UsdGeom.Subset)):
+                    continue
+                mat = UsdShade.MaterialBindingAPI(prim).ComputeBoundMaterial()[0]
+                if not mat:
+                    continue
+                names = _referenced_assets(mat.GetPrim())
+                if not any(n == a or n.endswith(":" + a) for n in names for a in material_assets):
+                    continue
+                shader = mat.ComputeSurfaceSource()[0]
+                if not shader or shader.GetIdAttr().Get() != "UsdPreviewSurface" or not shader.GetInput("diffuseColor"):
+                    continue
+                path = str(shader.GetPath())
+                if path not in out:
+                    out.append(path)
+    return out
+
+
+def srgb_to_linear(c):
+    c = max(0.0, min(1.0, float(c)))
+    return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+
+def shelf_color(value):
+    """Setting shelf_color "r,g,b" or "v" (display / sRGB values 0..1, like a colour picker) -> linear (r, g, b) for
+    UsdPreviewSurface diffuseColor, or None ("" / bad = off)."""
+    parts = [p for p in str(value or "").replace(";", ",").split(",") if p.strip()]
+    if len(parts) not in (1, 3):
+        return None
+    try:
+        vals = [float(p) for p in parts]
+    except ValueError:
+        return None
+    if not all(math.isfinite(v) for v in vals):
+        return None
+    vals = vals * 3 if len(vals) == 1 else vals
+    return tuple(srgb_to_linear(v) for v in vals)
+
+
+def set_shelf_color(stage, shader_paths, linear_rgb):
+    """Session layer: the shaders' diffuseColor gets an explicit empty connection list (the base-colour texture no
+    longer feeds it) and the constant `linear_rgb`. Returns the paths changed."""
+    done = []
+    with _session(stage):
+        for path in shader_paths:
+            shader = UsdShade.Shader(stage.GetPrimAtPath(path))
+            if not shader:
+                continue
+            inp = shader.GetInput("diffuseColor") or shader.CreateInput("diffuseColor", Sdf.ValueTypeNames.Color3f)
+            attr = inp.GetAttr()
+            attr.SetConnections([])
+            attr.Set(Gf.Vec3f(*linear_rgb))
+            done.append(path)
+    return done
+
+
+def clear_properties(stage, paths, names):
+    """Remove the session-layer properties `names` from the prims `paths`, then drop "over" specs left empty by that
+    (never content of other prims). Leaves every other session-layer opinion (e.g. the dimmer's intensity) alone."""
+    layer = stage.GetSessionLayer()
+    with Sdf.ChangeBlock():
+        for path in paths:
+            spec = layer.GetPrimAtPath(path)
+            if spec is None:
+                continue
+            for name in names:
+                if name in spec.properties:
+                    spec.RemoveProperty(spec.properties[name])
+            while (spec is not None and spec.specifier == Sdf.SpecifierOver and not spec.properties
+                   and not spec.nameChildren and not set(spec.ListInfoKeys()) - {"specifier"}):
+                parent = spec.nameParent
+                if parent:
+                    del parent.nameChildren[spec.name]
+                else:
+                    del layer.rootPrims[spec.name]
+                spec = parent if parent and parent.path != Sdf.Path.absoluteRootPath else None
 
 
 def _number(value, default, lo, hi):
