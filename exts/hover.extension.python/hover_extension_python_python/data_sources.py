@@ -53,12 +53,16 @@ SENSOR_TYPES = {
                     "numbers": {"temperature_c": (-20.0, 60.0), "humidity_pct": (0.0, 100.0),
                                 "co2_ppm": (0.0, 20000.0)},
                     "maps": {"temperature_c": "air_temp_c", "humidity_pct": "humidity_pct", "co2_ppm": "co2_ppm"}},
-    # Power: a fixture (fridge, bakery counter ...) or a lighting circuit
-    "power_meter": {"target": FIXTURE, "numbers": {"power_w": (0.0, 1000000.0)},
-                    "maps": {"power_w": "power_w"}, "require": ("power_w",)},
-    # Customer counting: people inside the store (entrance counter)
-    "people_counter": {"target": ENVIRONMENT, "numbers": {"occupancy": (0, 100000)},
-                       "maps": {"occupancy": "people"}, "require": ("occupancy",)},
+    # Power: a fixture (fridge, bakery counter ...) or a lighting circuit. power_w from a real power meter, or
+    # current_a (current-only clamp such as Milesight CT101) + voltage_v + power_factor -> power_w ESTIMATE.
+    "power_meter": {"target": FIXTURE,
+                    "numbers": {"power_w": (0.0, 1000000.0), "current_a": (0.0, 10000.0), "voltage_v": (1.0, 1000.0),
+                                "power_factor": (0.0, 1.0)},
+                    "maps": {"power_w": "power_w"}},
+    # Customer counting: people inside the store now, or the in / out counters of an entrance counter
+    "people_counter": {"target": ENVIRONMENT,
+                       "numbers": {"occupancy": (0, 100000), "entered": (0, 100000000), "exited": (0, 100000000)},
+                       "maps": {"occupancy": "people"}},
     # Computer vision results (cameras + on-site analysis); same payload rules
     "queue_camera": {"target": CHECKOUT, "numbers": {"queue": (0, 1000), "avg_wait_s": (0.0, 86400.0)},
                      "maps": {"queue": "queue", "avg_wait_s": "avg_wait_s"}, "require": ("queue",)},
@@ -67,7 +71,7 @@ SENSOR_TYPES = {
     "zone_counter": {"target": ZONE, "numbers": {"visits": (0, 10000000), "period_s": (1.0, 86400.0)},
                      "require": ("visits", "period_s")},
 }
-INT_FIELDS = ("num_products", "occupancy", "queue", "visits")
+INT_FIELDS = ("num_products", "occupancy", "entered", "exited", "queue", "visits")
 
 _TOPIC_PART = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
@@ -78,16 +82,18 @@ class PayloadError(ValueError):
 
 class Reading:
     """One measurement in contract terms. target_kind: fixture | environment | checkout | zone | circuit;
-    target: prim path / zone name / circuit name (None for the store-wide environment); values: contract fields."""
-    __slots__ = ("sensor_type", "device_id", "target_kind", "target", "values", "ts")
+    target: prim path / zone name / circuit name (None for the store-wide environment); values: contract fields;
+    estimated: True when a value is derived from assumptions (power from a current-only clamp)."""
+    __slots__ = ("sensor_type", "device_id", "target_kind", "target", "values", "ts", "estimated")
 
-    def __init__(self, sensor_type, device_id, target_kind, target, values, ts):
+    def __init__(self, sensor_type, device_id, target_kind, target, values, ts, estimated=False):
         self.sensor_type = sensor_type
         self.device_id = device_id
         self.target_kind = target_kind
         self.target = target
         self.values = values
         self.ts = ts
+        self.estimated = estimated
 
     def as_dict(self):
         return {k: getattr(self, k) for k in self.__slots__}
@@ -238,18 +244,30 @@ def parse_message(topic, payload, received_ts, device_map=None, known_fixtures=N
         if not isinstance(msg.get(key), bool):
             raise PayloadError(f"{sensor_type}: {key} must be true / false, got {msg.get(key)!r}")
 
+    estimated = False
     if sensor_type == "door_contact":
         values["door_status"] = "OPEN" if msg["open"] else "CLOSED"
     elif sensor_type == "shelf_stock" and "stock_percent" not in values:
         if "weight_kg" not in nums or not nums.get("full_weight_kg"):
             raise PayloadError("shelf_stock: send stock_percent, or weight_kg with full_weight_kg > 0")
         values["stock_percent"] = round(max(0.0, min(100.0, nums["weight_kg"] / nums["full_weight_kg"] * 100.0)), 1)
+    elif sensor_type == "power_meter" and "power_w" not in values:
+        if "current_a" not in nums:
+            raise PayloadError("power_meter: send power_w, or current_a with voltage_v and power_factor")
+        if "voltage_v" not in nums or "power_factor" not in nums:
+            raise PayloadError("power_meter: current_a needs voltage_v and power_factor (power is then an estimate)")
+        values["power_w"] = round(nums["voltage_v"] * nums["current_a"] * nums["power_factor"], 1)
+        estimated = True
+    elif sensor_type == "people_counter" and "people" not in values:
+        if "entered" not in nums or "exited" not in nums:
+            raise PayloadError("people_counter: send occupancy, or entered and exited")
+        values["people"] = max(0, nums["entered"] - nums["exited"])
     elif sensor_type == "zone_counter":
         values["visits_per_hour"] = round(nums["visits"] * 3600.0 / nums["period_s"], 1)
     if not values:
         raise PayloadError(f"{sensor_type}: no reading in the payload (fields: {', '.join(spec.get('numbers', {}))})")
 
-    return Reading(sensor_type, device_id, kind, target, values, parse_timestamp(msg.get("ts"), received_ts))
+    return Reading(sensor_type, device_id, kind, target, values, parse_timestamp(msg.get("ts"), received_ts), estimated)
 
 
 def merge_readings(readings, snapshot=None):
@@ -369,13 +387,19 @@ class MqttSource(_MessageSource):
 
 
 class AwsIotSource(_MessageSource):
-    """STUB. AWS IoT Core: MQTT over TLS on port 8883, authenticated with an X.509 device certificate.
-    endpoint = the account's AWS IoT device data endpoint."""
+    """STUB. AWS IoT Core: MQTT over TLS (1.2 / 1.3) on port 8883 with an X.509 device certificate, or port 443 with
+    ALPN "x-amzn-mqtt-ca". endpoint = the account's device data endpoint in ap-south-1 (Mumbai); the AWS endpoint
+    table lists data-ats.iot.ap-south-1.amazonaws.com (docs/research/IOT_SENSORS.md, area 7).
+    AWS IoT Core for LoRaWAN is not available in ap-south-1 and does not support IN865: LoRaWAN sensors reach this
+    source through the store gateway's own network server (e.g. Milesight UG65) publishing MQTT/TLS to IoT Core."""
     name = "aws_iot"
 
     def __init__(self, store_id, endpoint, client_id, cert_file, key_file, ca_file, port=8883, **kw):
         super().__init__(store_id, **kw)
+        if int(port) not in (8883, 443):
+            raise ValueError("AWS IoT Core MQTT uses port 8883, or 443 with ALPN x-amzn-mqtt-ca")
         self.endpoint, self.client_id, self.port = endpoint, client_id, int(port)
+        self.alpn = "x-amzn-mqtt-ca" if self.port == 443 else None
         self.cert_file, self.key_file, self.ca_file = cert_file, key_file, ca_file
 
     def start(self):

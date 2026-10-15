@@ -854,3 +854,34 @@ body:has(.tb-popover, .alerts-pop) .toasts { visibility: hidden; }
 .flow-legend span { display: inline-flex; align-items: center; gap: 7px; }
 .flow-key { display: inline-block; width: 26px; height: 0; border-top: 2.5px solid var(--accent); }
 .flow-key-planned { border-top: 2.5px dashed var(--text-muted); }
+/* IoT Sensors page: recommended pick + alternatives (research shortlist) */
+.tag-brand { background: var(--accent); color: var(--text-on-accent); }
+.india-note { margin: 10px 0 0; font-size: var(--fs-xs); color: var(--text-2); max-width: 120ch; }
+.india-note b { color: var(--text); }
+.pick-box {
+  margin-bottom: 10px; padding: 10px 14px; border-radius: var(--radius-sm);
+  background: var(--accent-soft); border: 1px solid rgba(255, 192, 1, 0.35); border-left: 4px solid var(--accent);
+}
+.pick-kicker { display: flex; gap: 6px; flex-wrap: wrap; }
+.pick-headline { margin: 6px 0 4px; font-family: var(--font-head); font-weight: 700; font-size: 1.22rem; line-height: 1.2; color: var(--text); }
+.pick-why { margin: 0 0 6px; font-size: var(--fs-sm); color: var(--text-2); max-width: 120ch; }
+.pick-why a { color: var(--accent); }
+.pick-box .sensor-feeds { border-top-color: rgba(255, 192, 1, 0.25); }
+.pick-box .sensor-feeds ul { flex-direction: row; flex-wrap: wrap; gap: 6px 18px; }
+.caveats { list-style: none; margin: 8px 0 2px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.caveats li { display: flex; gap: 7px; align-items: flex-start; font-size: var(--fs-sm); color: var(--text); }
+.caveats .icon { margin-top: 3px; }
+.sensor-card.is-pick { border-top-color: var(--accent); }
+.sensor-card.is-avoid { border-top-color: var(--crit); }
+.sensor-name { display: flex; flex-direction: column; min-width: 0; }
+.sensor-vendor { font-size: var(--fs-xs); color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.tag-stack { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.spec-list { margin: 0; padding-left: 16px; }
+.alts { margin-top: 10px; }
+.alts > summary {
+  cursor: pointer; padding: 6px 10px; border-radius: var(--radius-sm); border: 1px dashed var(--border-strong);
+  font-size: var(--fs-sm); font-weight: 600; color: var(--text-2);
+}
+.alts > summary:hover { color: var(--text); border-color: var(--accent); }
+.alts[open] > summary { margin-bottom: 10px; }
+.sensor-area + .sensor-area { margin-top: 18px; }

@@ -79,6 +79,24 @@ class TestPayloads(unittest.TestCase):
         with self.assertRaises(ds.PayloadError):
             parse("power_meter", {"circuit": "kitchen", "power_w": 1})
 
+    def test_power_estimate_from_current_only_clamp(self):
+        """CT101-style clamp: current only -> power_w = V x I x PF, flagged as an estimate."""
+        r = parse("power_meter", {"fixture": FRIDGE, "current_a": 2.0, "voltage_v": 230, "power_factor": 0.8})
+        self.assertEqual(r.values, {"power_w": 368.0})
+        self.assertTrue(r.estimated)
+        self.assertFalse(parse("power_meter", {"fixture": FRIDGE, "power_w": 368}).estimated)
+        for bad in [{"fixture": FRIDGE}, {"fixture": FRIDGE, "current_a": 2.0},
+                    {"fixture": FRIDGE, "current_a": 2.0, "voltage_v": 230},
+                    {"fixture": FRIDGE, "current_a": 2.0, "voltage_v": 230, "power_factor": 1.5}]:
+            with self.assertRaises(ds.PayloadError, msg=bad):
+                parse("power_meter", bad)
+
+    def test_people_counter_in_out(self):
+        self.assertEqual(parse("people_counter", {"entered": 120, "exited": 95}).values, {"people": 25})
+        self.assertEqual(parse("people_counter", {"entered": 3, "exited": 5}).values, {"people": 0})   # never negative
+        with self.assertRaises(ds.PayloadError):
+            parse("people_counter", {"entered": 3})
+
     def test_people_queue_zone_shelf_camera(self):
         self.assertEqual(parse("people_counter", {"occupancy": 37}).values, {"people": 37})
         r = parse("queue_camera", {"checkout": CHECKOUT, "queue": 3, "avg_wait_s": 95})
@@ -183,7 +201,11 @@ class TestSources(unittest.TestCase):
 
     def test_aws_iot_stub(self):
         s = ds.AwsIotSource("store-1", "example.invalid", "twin-1", "c.pem", "k.pem", "ca.pem")
-        self.assertEqual(s.port, 8883)
+        self.assertEqual((s.port, s.alpn), (8883, None))
+        s443 = ds.AwsIotSource("store-1", "example.invalid", "twin-1", "c.pem", "k.pem", "ca.pem", port=443)
+        self.assertEqual(s443.alpn, "x-amzn-mqtt-ca")
+        with self.assertRaises(ValueError):
+            ds.AwsIotSource("store-1", "example.invalid", "twin-1", "c.pem", "k.pem", "ca.pem", port=1883)
         with self.assertRaises(NotImplementedError):
             s.start()
         self.assertTrue(s.handle_message("pranatree/store-1/air_quality/aq1", {"co2_ppm": 800}, received_ts=T0))
