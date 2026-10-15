@@ -727,3 +727,161 @@ body:has(.tb-popover, .alerts-pop) .toasts { visibility: hidden; }
 .ic-leg-row { display: flex; align-items: center; gap: 14px; }
 .ic-leg-name { width: 84px; font-family: ui-monospace, monospace; font-size: 12px; color: var(--text-2); }
 .ic-leg-tone { display: inline-flex; align-items: center; gap: 8px; }
+
+/* ------------------------------------------------------------------ "How it works" header button */
+.how-btn {
+  display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 12px; border-radius: 999px;
+  border: 1px solid var(--accent); color: var(--accent); text-decoration: none; white-space: nowrap;
+  font-family: var(--font-head); font-weight: 600; font-size: 0.95rem; letter-spacing: 0.06em; text-transform: uppercase;
+}
+.how-btn:hover { background: var(--accent-soft); }
+.how-btn.active { background: var(--accent); color: var(--text-on-accent); }
+@media (max-width: 760px) {
+  .how-btn { height: 30px; padding: 0 7px; }
+  .how-btn-label { display: none; }
+}
+
+/* full-width info pages (no twin): IoT Sensors, How it works */
+.workspace.page-sensors, .workspace.page-how { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'content'; }
+.page-sensors .twin-panel, .page-how .twin-panel { display: none; }
+@media (max-width: 1100px) {
+  .workspace.page-sensors, .workspace.page-how { grid-template-rows: auto; }
+}
+.page-hint { margin-top: 2px; }
+
+/* ------------------------------------------------------------------ IoT Sensors page */
+.seg-tabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--border); }
+.seg-tab {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 4px; text-decoration: none;
+  color: var(--text-2); font-size: var(--fs-sm); font-weight: 600; white-space: nowrap;
+}
+.seg-tab:hover { color: var(--text); }
+.seg-tab.on { background: var(--accent); color: var(--text-on-accent); }
+.sensor-notice {
+  display: flex; gap: 10px; align-items: flex-start; padding: 9px 12px; margin-bottom: 4px; font-size: var(--fs-sm);
+  color: var(--text-2); background: var(--accent-soft); border: 1px solid rgba(255, 192, 1, 0.35); border-radius: var(--radius-sm);
+}
+.sensor-notice b { color: var(--text); }
+.sensor-notice a, .sensor-source a { color: var(--accent); }
+.area-jump { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 2px; }
+.area-chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; cursor: pointer; font-size: var(--fs-sm);
+  background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; color: var(--text-2);
+}
+.area-chip:hover { border-color: var(--accent); color: var(--text); }
+.area-count { font-family: var(--font-head); font-weight: 700; color: var(--accent); }
+.sensor-area { scroll-margin-top: 6px; }
+.subhead-icon { align-self: center; display: inline-flex; }
+.sensor-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 10px; }
+.sensor-card {
+  display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 10px 12px;
+  background: var(--surface-2); border: 1px solid var(--border); border-top: 3px solid var(--border-strong); border-radius: var(--radius-sm);
+}
+.sensor-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.sensor-title { margin: 0; display: flex; align-items: center; gap: 7px; font-family: var(--font-head); font-weight: 700; font-size: 1.2rem; line-height: 1.15; }
+.sensor-what { margin: 0; font-size: var(--fs-sm); color: var(--text-2); }
+.sensor-facts { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; font-size: var(--fs-sm); }
+.sensor-facts > div { display: contents; }
+.sensor-facts dt { color: var(--text-muted); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: 0.05em; padding-top: 2px; }
+.sensor-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.sensor-feeds { border-top: 1px solid var(--border); padding-top: 7px; }
+.sensor-feeds-head { display: flex; align-items: center; flex-wrap: wrap; gap: 0; font-size: var(--fs-xs); color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; }
+.sensor-feeds ul { list-style: none; margin: 5px 0 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
+.sensor-feeds li { display: flex; flex-direction: column; gap: 1px; padding-left: 9px; border-left: 2px solid var(--accent); font-size: var(--fs-sm); }
+.feed-field { font-size: var(--fs-xs); color: var(--text-muted); overflow-wrap: anywhere; }
+.sensor-source { margin-top: auto; font-size: var(--fs-xs); color: var(--text-muted); overflow-wrap: anywhere; }
+.vision-intro { margin: 10px 0; max-width: 90ch; font-size: var(--fs-sm); color: var(--text-2); }
+
+/* ------------------------------------------------------------------ How it works page */
+.how-wrap { max-width: 1180px; margin: 0 auto; padding: 4px 4px 16px; }
+.how-hero { padding: 14px 0 6px; }
+.how-kicker {
+  display: inline-flex; align-items: center; gap: 6px; color: var(--accent); font-size: var(--fs-xs); font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.1em;
+}
+.how-title { margin: 6px 0 8px; font-family: var(--font-head); font-weight: 700; font-size: clamp(1.7rem, 3vw, 2.6rem); line-height: 1.05; text-transform: uppercase; letter-spacing: 0.04em; }
+.how-lead { margin: 0; max-width: 72ch; font-size: 1.08rem; color: var(--text); line-height: 1.5; }
+.how-note { margin: 10px 0 0; max-width: 72ch; color: var(--text-2); font-size: var(--fs-sm); }
+.how-note .sim-tag { margin: 0 6px 0 0; }
+.how-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 10px; }
+.how-card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px 14px;
+  background: var(--surface-2); border: 1px solid var(--border); border-top: 3px solid var(--accent); border-radius: var(--radius-sm);
+}
+.how-card-planned { border-top: 3px dashed var(--border-strong); }
+.how-card-title { margin: 0; display: flex; align-items: center; gap: 8px; font-family: var(--font-head); font-weight: 700; font-size: 1.2rem; line-height: 1.15; }
+.how-card p { margin: 0; font-size: var(--fs-sm); color: var(--text-2); line-height: 1.5; }
+.how-card .status-tag { margin-top: auto; }
+.how-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 10px; }
+.how-list { padding: 10px 14px; background: var(--surface-2); border-radius: var(--radius-sm); border-left: 3px solid var(--good); }
+.how-list-sim { border-left-color: var(--warn); }
+.how-list ul { margin: 8px 0 0; padding-left: 18px; font-size: var(--fs-sm); color: var(--text-2); line-height: 1.6; }
+.how-cta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+.cta-btn {
+  display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 14px; border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text); text-decoration: none; font-weight: 600; font-size: var(--fs-sm);
+}
+.cta-btn:hover { border-color: var(--accent); color: var(--accent); }
+.cta-primary { background: var(--accent); border-color: var(--accent); color: var(--text-on-accent); }
+.cta-primary:hover { color: var(--text-on-accent); filter: brightness(1.08); }
+
+/* flow diagram (components/FlowDiagram.tsx) */
+.flow { margin: 0; padding: 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.flow-svg { display: block; width: 100%; height: auto; }
+.flow-tall { display: none; max-width: 420px; margin: 0 auto; }
+@media (max-width: 760px) {
+  .flow-wide { display: none; }
+  .flow-tall { display: block; }
+  .flow { padding: 8px; }
+}
+.flow-node rect { fill: var(--surface-1); stroke: var(--border-strong); stroke-width: 1.5; }
+.flow-twin rect { fill: rgba(255, 192, 1, 0.1); stroke: var(--accent); stroke-width: 2.5; }
+.flow-live rect { stroke: var(--accent); }
+.flow-planned rect { stroke: var(--text-muted); stroke-dasharray: 6 5; fill: var(--bg); }
+.flow-sim rect { stroke: var(--warn); }
+.flow-kicker { fill: var(--text-muted); font-family: var(--font-body); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; }
+.flow-twin .flow-kicker { fill: var(--accent); }
+.flow-sim .flow-kicker { fill: var(--warn); }
+.flow-title { fill: var(--text); font-family: var(--font-head); font-size: 21px; font-weight: 700; }
+.flow-planned .flow-title { fill: var(--text-2); }
+.flow-sub { fill: var(--text-2); font-family: var(--font-body); font-size: 13px; }
+.flow-edge { fill: none; stroke-width: 2.5; }
+.flow-edge-live { stroke: var(--accent); }
+.flow-edge-planned { stroke: var(--text-muted); stroke-dasharray: 5 4; }
+.flow-head-live { fill: var(--accent); }
+.flow-head-planned { fill: var(--text-muted); }
+.flow-legend { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; font-size: var(--fs-xs); color: var(--text-2); }
+.flow-legend span { display: inline-flex; align-items: center; gap: 7px; }
+.flow-key { display: inline-block; width: 26px; height: 0; border-top: 2.5px solid var(--accent); }
+.flow-key-planned { border-top: 2.5px dashed var(--text-muted); }
+/* IoT Sensors page: recommended pick + alternatives (research shortlist) */
+.tag-brand { background: var(--accent); color: var(--text-on-accent); }
+.india-note { margin: 10px 0 0; font-size: var(--fs-xs); color: var(--text-2); max-width: 120ch; }
+.india-note b { color: var(--text); }
+.pick-box {
+  margin-bottom: 10px; padding: 10px 14px; border-radius: var(--radius-sm);
+  background: var(--accent-soft); border: 1px solid rgba(255, 192, 1, 0.35); border-left: 4px solid var(--accent);
+}
+.pick-kicker { display: flex; gap: 6px; flex-wrap: wrap; }
+.pick-headline { margin: 6px 0 4px; font-family: var(--font-head); font-weight: 700; font-size: 1.22rem; line-height: 1.2; color: var(--text); }
+.pick-why { margin: 0 0 6px; font-size: var(--fs-sm); color: var(--text-2); max-width: 120ch; }
+.pick-why a { color: var(--accent); }
+.pick-box .sensor-feeds { border-top-color: rgba(255, 192, 1, 0.25); }
+.pick-box .sensor-feeds ul { flex-direction: row; flex-wrap: wrap; gap: 6px 18px; }
+.caveats { list-style: none; margin: 8px 0 2px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.caveats li { display: flex; gap: 7px; align-items: flex-start; font-size: var(--fs-sm); color: var(--text); }
+.caveats .icon { margin-top: 3px; }
+.sensor-card.is-pick { border-top-color: var(--accent); }
+.sensor-card.is-avoid { border-top-color: var(--crit); }
+.sensor-name { display: flex; flex-direction: column; min-width: 0; }
+.sensor-vendor { font-size: var(--fs-xs); color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.06em; }
+.tag-stack { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.spec-list { margin: 0; padding-left: 16px; }
+.alts { margin-top: 10px; }
+.alts > summary {
+  cursor: pointer; padding: 6px 10px; border-radius: var(--radius-sm); border: 1px dashed var(--border-strong);
+  font-size: var(--fs-sm); font-weight: 600; color: var(--text-2);
+}
+.alts > summary:hover { color: var(--text); border-color: var(--accent); }
+.alts[open] > summary { margin-bottom: 10px; }
+.sensor-area + .sensor-area { margin-top: 18px; }

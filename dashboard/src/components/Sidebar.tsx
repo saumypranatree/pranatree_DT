@@ -10,6 +10,7 @@ const ITEMS: { route: Route; label: string; icon: IconName }[] = [
   { route: 'environment', label: 'Environment', icon: 'climate' },
   { route: 'checkouts', label: 'Checkouts', icon: 'checkouts' },
   { route: 'zones', label: 'Zones', icon: 'zones' },
+  { route: 'sensors', label: 'IoT Sensors', icon: 'sensor' },
 ];
 
 interface Props {
