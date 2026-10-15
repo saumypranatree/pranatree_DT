@@ -1,0 +1,30 @@
+#!/bin/bash
+# First boot only (cloud-init): fetch the twin scripts from S3 and run bootstrap.sh.
+# Everything else (packages, driver, reboot, services) is in deploy/aws/instance/bootstrap.sh.
+set -euo pipefail
+exec > >(tee -a /var/log/twin-bootstrap.log) 2>&1
+echo "[user-data] $(date -Is) start"
+
+mkdir -p /etc/twin
+cat > /etc/twin/bucket.env <<'EOF'
+TWIN_REGION=${region}
+TWIN_BUCKET=${bucket}
+EOF
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -y
+apt-get install -y --no-install-recommends ca-certificates curl unzip
+
+# AWS CLI v2 (AWS's official Linux installer)
+if ! command -v aws >/dev/null 2>&1; then
+    tmp=$(mktemp -d)
+    curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "$tmp/awscliv2.zip"
+    unzip -q "$tmp/awscliv2.zip" -d "$tmp"
+    "$tmp/aws/install"
+    rm -rf "$tmp"
+fi
+
+mkdir -p /opt/twin/deploy
+aws s3 sync --region "${region}" --delete "s3://${bucket}/deploy/instance/" /opt/twin/deploy/
+chmod 0755 /opt/twin/deploy/*.sh
+/opt/twin/deploy/bootstrap.sh
