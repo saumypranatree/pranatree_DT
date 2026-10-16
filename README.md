@@ -1,91 +1,155 @@
-# Supermarket Digital Twin (Isaac Sim extension)
+# Pranatree Supermarket Digital Twin
 
-Hover or select shelves, refrigerators, the vending machine and lights in the viewport to see their data,
-plus a placeholder customer heatmap with the most visited aisles. All data is placeholder for now.
+A live 3D digital twin of a supermarket, running in **NVIDIA Isaac Sim 5.0** and streamed into a **React web
+dashboard**. Simulated shoppers walk the store and build a heatmap. The dashboard shows stock, fridges and cold chain,
+store climate (temperature / humidity / CO2), checkouts, lighting power, alerts and incidents. It also has camera
+views (Cam 1 / 2 / 3), an IoT Sensors page and a "How it works" page.
 
-Requires **Isaac Sim 5.0.0** (Kit 107.3) on Linux with an NVIDIA RTX GPU.
+> **All values are simulated placeholders** until real sensors are connected
+> (see `docs/research/IOT_SENSORS.md` and `docs/SENSOR_INGESTION.md`).
 
-## Quick start
+New to the code? Read **`docs/GUIDE.md`**. It explains the whole system in plain language: modules, data flow,
+settings and FAQ.
+
+---
+
+## 1. Requirements
+
+| | Tested with | Notes |
+|---|---|---|
+| OS | Ubuntu 24.04 | Linux only (the scripts are bash) |
+| GPU | NVIDIA RTX (tested: RTX 5060 Laptop, 8 GB) | Isaac Sim needs an RTX GPU. 8 GB runs the stream at ~15-20 FPS with the "fast" profile |
+| NVIDIA driver | 580.178.04 | Use a driver that NVIDIA's Isaac Sim 5.0 requirements page supports |
+| Isaac Sim | **5.0.0** (standalone, Kit 107.3) | Must contain `isaac-sim.sh` and `isaac-sim.streaming.sh` |
+| Node.js / npm | Node 22, npm 10 | `dashboard/package.json` needs Node >= 20, npm >= 10 |
+| GitHub CLI | `gh` | Only to download the 3D stage from the private repo's release |
+| Browser | Chrome / Chromium (Brave works) | For the WebRTC stream |
+
+Disk: ~1 GB for the stage, plus Isaac Sim itself. The first streaming start also downloads extensions.
+
+## 2. Setup (one time)
+
 ```bash
+# 1. Clone (private repo: your GitHub account needs access)
+gh auth login                       # once, if not logged in yet
 git clone https://github.com/saumypranatree/pranatree_DT.git
 cd pranatree_DT
-./scripts/get_stage.sh                      # downloads the USD stage (~825 MB) into stage/
-ISAACSIM_PATH=~/isaacsim ./scripts/run.sh   # starts Isaac Sim with the extension; the stage opens by itself
+
+# 2. Download the 3D store (~825 MB zip from the GitHub release "stage-v1") into stage/
+./scripts/get_stage.sh
+
+# 3. Tell the scripts where Isaac Sim is (skip if it is in ~/isaacsim, ~/isaac-sim or ~/Desktop)
+export ISAACSIM_PATH=~/isaacsim     # folder that contains isaac-sim.sh
+
+# 4. Dashboard packages (start_all.sh also does this on its first run)
+cd dashboard && npm install && cd ..
 ```
-`run.sh` also finds Isaac Sim by itself in `~/isaacsim`, `~/isaac-sim` or `~/Desktop`.
-The repo is private: `get_stage.sh` needs the [GitHub CLI](https://cli.github.com/) logged in (`gh auth login`)
-with an account that has access to the repo. The stage contains third-party Unreal assets - do not redistribute.
 
-**Without the scripts:** download `supermarket_stage_v1.zip` from the
-[Releases](https://github.com/saumypranatree/pranatree_DT/releases) page, unzip it into `stage/`, and start
-`isaac-sim.sh --ext-folder <repo>/exts --enable hover.extension.python`. To have it every time, add `<repo>/exts` under
-Window > Extensions > ☰ > Settings > Extension Search Paths and turn on AUTOLOAD for `hover.extension.python`.
+The stage contains third-party Unreal assets. Do not redistribute it outside the project.
+Without `gh`: download `supermarket_stage_v1.zip` from the repo's
+[Releases](https://github.com/saumypranatree/pranatree_DT/releases) page and unzip it into `stage/`, so that
+`stage/Supermarket_Map.usd` exists.
 
-## Start the whole demo with one command
+## 3. Run
+
+### a) Full demo: twin + web dashboard (one command)
 ```bash
-./scripts/start_all.sh     # Isaac Sim twin (no window) + dashboard, opens http://localhost:5174 when ready (~30 s - 2 min)
-./scripts/stop_all.sh      # stop both again
+./scripts/start_all.sh      # Isaac Sim (no window, streaming) + dashboard; opens http://localhost:5174 when ready
+./scripts/stop_all.sh       # stop both
 ```
-Both run detached in the background (closing the terminal does not stop them); logs in `logs/twin.log` and
-`logs/dashboard.log`. Running `start_all.sh` again restarts both cleanly. Only one browser tab can watch the twin.
-`./scripts/start_all.sh --no-open` skips opening the browser.
+- Start-up takes ~30 s to 2 min. The very first start downloads the streaming extensions and takes longer.
+- Logs are in `logs/twin.log` and `logs/dashboard.log`.
+- **Only one browser tab can watch the twin at a time.** Close other tabs or previews of the dashboard.
+- `--no-open` skips opening the browser.
+- Optional shell shortcuts (add to `~/.bashrc`):
+  ```bash
+  alias twin='<repo>/scripts/start_all.sh'
+  alias twin-stop='<repo>/scripts/stop_all.sh'
+  ```
 
-## View it in a web browser (local streaming)
-Isaac Sim runs without its own window and streams the viewport over WebRTC; a small web page shows the stream.
+### b) Dashboard only, with demo data (no Isaac Sim, no GPU needed)
 ```bash
-./scripts/run_stream.sh            # terminal 1: Isaac Sim streaming (close any other Isaac Sim first)
-cd web && npm install && npm run dev   # terminal 2: web client
+cd dashboard && npx vite --port 5174
+# open http://localhost:5174/?demo
 ```
-Open **http://localhost:5173** in Chrome once terminal 1 has finished loading (first start downloads the streaming
-extensions - can take a few minutes). From another device on the same network: `npm run dev -- --host`, then open
-`http://<this-laptop-ip>:5173` (ports 49100/tcp and 47998/udp must be reachable). `?server=<ip>` in the URL streams
-from another machine. The web client was generated with NVIDIA's `npx @nvidia/create-ov-web-rtc-app` (local sample).
+This is good for UI work. `?demo` runs the same models in the browser.
 
-## Repository layout
+### c) Isaac Sim with its normal window (develop / inspect the scene)
+```bash
+./scripts/run.sh            # Isaac Sim + this extension; the stage opens by itself
 ```
-exts/hover.extension.python/   the Isaac Sim extension (config/extension.toml, python module, docs)
-data/dt_data.json              placeholder data, keyed by prim path (hot-reloaded when saved)
-data/cameras.json              camera views (Camera 1 / 2 / 3) remembered by the camera buttons or saved from the dashboard
-data/store_lights.json         store-lights dimmer level + outdoor lights on/off (per user, not in version control; created on first use)
-stage/                         the USD stage - NOT in git, downloaded by scripts/get_stage.sh
-scripts/run.sh                 start Isaac Sim with the extension
-scripts/start_all.sh           start twin + dashboard with one command (stop_all.sh stops them)
-scripts/run_stream.sh          start Isaac Sim headless, streaming to the web client (web/)
-web/                           browser client for the stream (Vite + @nvidia/ov-web-rtc)
-scripts/get_stage.sh           download + unzip the stage from the GitHub release
-scripts/floor_size.py          Script Editor tool: measure and highlight the store floor
-scripts/kit_python.sh          Isaac Sim's python with USD + numpy (tests, offline tools)
-scripts/preview_heatmap.py     render the placeholder heatmap to a PNG without starting Isaac Sim
-tests/                         unit tests for the shopper simulation
-docs/ARCHITECTURE.md           target architecture and refactor plan
+> Opening `Supermarket_Map.usd` from a plain `isaac-sim.sh` does **not** load the extension. You would then see the
+> original file: no heatmap, no shoppers, no look changes (black sky, grey shelves, sun), no dashboard link.
+> Use `scripts/run.sh`. Or add `<repo>/exts` under Window > Extensions > ☰ > Settings > Extension Search Paths and
+> enable `hover.extension.python`.
+
+Your GPU can run only one Isaac Sim at a time. Stop the stream (`./scripts/stop_all.sh`) before `run.sh`.
+
+### d) Bare stream viewer (no dashboard)
+```bash
+./scripts/run_stream.sh                    # terminal 1
+cd web && npm install && npm run dev       # terminal 2, then open http://localhost:5173
 ```
 
-## Settings
-All paths can be changed without editing code (relative paths are relative to the repo root):
+## 4. Tests
 
-| Setting | Default |
+```bash
+./scripts/kit_python.sh -m unittest discover -s tests -v    # Python (Isaac Sim's python, no UI needed)
+cd dashboard && npm run build                                # TypeScript type check + production build
+./scripts/kit_python.sh scripts/preview_heatmap.py out.png   # heatmap preview without Isaac Sim
+```
+
+## 5. Troubleshooting
+
+| Problem | Fix |
 |---|---|
-| `/exts/hover.extension.python/data_file` | `data/dt_data.json` |
-| `/exts/hover.extension.python/stage_path` | `stage/Supermarket_Map.usd` |
-| `/exts/hover.extension.python/open_stage_on_startup` | `true` (only when Isaac Sim starts with no stage open) |
-| `/exts/hover.extension.python/panels_autostart` | `true` |
-| `/exts/hover.extension.python/heatmap_autostart` | `true` |
+| Dashboard says "waiting for stream" / busy | Another tab (or a VS Code preview) holds the single viewer slot. Close it and reload |
+| `get_stage.sh` fails | `gh auth login` with an account that can see the repo, or download the zip by hand (section 2) |
+| Isaac Sim not found | `export ISAACSIM_PATH=/path/to/isaac-sim` (the folder with `isaac-sim.sh`) |
+| Isaac Sim re-downloads all extensions when started from VS Code's terminal | VS Code installed as a Snap changes `XDG_*` paths. The scripts already unset them. If you start Isaac Sim by hand, run `env -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_CACHE_HOME -u XDG_STATE_HOME ...` |
+| Stream looks softer / flatter than the Isaac Sim window | Expected: streaming uses the "fast" render profile (`docs/LOOK_DEV.md`). For full quality: `./scripts/run_stream.sh --/exts/hover.extension.python/stream_render_profile=default` (lower FPS) |
+| Store very dark inside | The store-lights dimmer (lamp button in the dashboard toolbar) is at 0 %. It is remembered in `data/store_lights.json` |
+| Twin crashed on start | Run `./scripts/start_all.sh` again (it restarts cleanly); see `logs/twin.log` |
 
-Example: `./scripts/run.sh --/exts/hover.extension.python/stage_path=/data/OtherStore.usd`
+## 6. Repository layout
 
-## Heatmap placeholder data
-All customer behaviour is simulated (nothing is real yet) and configured in `data/dt_data.json`:
-- `heatmap.customer_area` - floor rectangles customers may use (stage units, cm). Staff areas are left out.
-- `heatmap.entrance` - where customers enter and leave (the south doors).
-- `heatmap.zone_weights` - how often shelf aisles, fridges, produce, bakery and vending are visited.
-- checkout objects - `"status": "OPEN"` / `"CLOSED"` decides which counters customers queue at.
+```
+exts/hover.extension.python/   Isaac Sim extension (config/extension.toml = all settings, python module, CHANGELOG)
+dashboard/                     React + TypeScript + Vite web dashboard (port 5174; ?demo = no Isaac Sim)
+web/                           bare WebRTC stream viewer (port 5173)
+data/dt_data.json              placeholder store data keyed by USD prim path (hot-reloaded when saved)
+data/cameras.json              saved camera views (Cam 1 / 2 / 3); per user
+data/store_lights.json         dimmer level + outdoor lights (per user, not in git, created on first use)
+stage/                         the USD stage - NOT in git (scripts/get_stage.sh)
+scripts/                       start_all / stop_all / run / run_stream / get_stage / kit_python / tools
+tests/                         Python unit tests
+deploy/aws/                    AWS deployment package (Terraform, instance scripts, Caddy) - docs/deploy/
+docs/GUIDE.md                  the digital twin explained (start here)
+docs/DASHBOARD_CONTRACT.md     messages between Isaac Sim and the dashboard
+docs/LOOK_DEV.md               lighting / look settings and render profiles
+docs/SENSOR_INGESTION.md       how real sensors would feed the twin
+docs/research/IOT_SENSORS.md   researched sensor / computer-vision options (with sources)
+docs/deploy/AWS_DEPLOYMENT.md  cloud deployment design + runbook (ap-south-1, GPU on demand)
+```
 
-After editing, press "Reset placeholder data" in Store Insights, or check it first without Isaac Sim:
-`./scripts/kit_python.sh scripts/preview_heatmap.py heatmap.png`
+## 7. Settings
 
-## Tests
-`./scripts/kit_python.sh -m unittest discover -s tests -v`
+All settings are in `exts/hover.extension.python/config/extension.toml`, with a comment on each one. Override any
+of them on the command line without editing code, for example:
+```bash
+./scripts/run.sh --/exts/hover.extension.python/stage_path=/data/OtherStore.usd
+./scripts/run_stream.sh --/exts/hover.extension.python/stream_render_profile=showcase
+```
+`docs/GUIDE.md` has a table of all settings.
 
-## The USD stage
-Unreal Engine export: Z-up, centimetres, all prims under `/Root`. All references inside it are relative, so the
-unzipped folder works from any location. The stage is shipped as a release zip instead of git because of its size.
+## 8. The USD stage
+
+The stage is an Unreal Engine export: Z-up, centimetres, all prims under `/Root`. All references inside it are
+relative, so the unzipped folder works from any location. **The extension never writes to the USD file.** All its
+changes (heatmap, shoppers, lights, look) live in the session layer and disappear when the extension stops.
+
+## 9. Cloud deployment
+
+`docs/deploy/AWS_DEPLOYMENT.md` describes how to run the twin on an AWS GPU instance (g6e.2xlarge, ap-south-1).
+The dashboard is served over HTTPS with a password. The account owner runs it with Terraform +
+`deploy/aws/scripts/twin-ctl.sh`.
