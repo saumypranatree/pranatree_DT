@@ -1,7 +1,7 @@
 # Supermarket Digital Twin - Isaac Sim extension (context for Claude Code)
 
 - Isaac Sim 5.0.0 (Kit 107), Ubuntu 24.04, RTX 5060 Laptop GPU (8 GB).
-- Repo: `/home/saumy/pranatree_work/hover.extensio.python` -> github.com/saumy007/DigitalTwin_FactoryFloor-Demo.
+- Repo: `/home/saumy/pranatree_work/hover.extensio.python` -> github.com/saumypranatree/pranatree_DT (old copy: saumy007/DigitalTwin_FactoryFloor-Demo).
   Extension: `exts/hover.extension.python/` (python module `hover_extension_python_python`). Start with `scripts/run.sh`.
 - Stage: `<repo>/stage/Supermarket_Map.usd` (not in git; GitHub release zip via `scripts/get_stage.sh`). Unreal export,
   Z-up, cm, all prims under `/Root`, building mesh `/Root/SM_SMBuilding`. All USD references are RELATIVE

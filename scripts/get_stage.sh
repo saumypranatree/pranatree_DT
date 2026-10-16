@@ -7,7 +7,7 @@
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-GH_REPO="saumy007/DigitalTwin_FactoryFloor-Demo"
+GH_REPO="${GH_REPO:-saumypranatree/pranatree_DT}"
 TAG="${1:-stage-v1}"
 ZIP="supermarket_stage_${TAG#stage-}.zip"
 DEST="$REPO/stage"

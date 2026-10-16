@@ -7,8 +7,8 @@ Requires **Isaac Sim 5.0.0** (Kit 107.3) on Linux with an NVIDIA RTX GPU.
 
 ## Quick start
 ```bash
-git clone https://github.com/saumy007/DigitalTwin_FactoryFloor-Demo.git
-cd DigitalTwin_FactoryFloor-Demo
+git clone https://github.com/saumypranatree/pranatree_DT.git
+cd pranatree_DT
 ./scripts/get_stage.sh                      # downloads the USD stage (~825 MB) into stage/
 ISAACSIM_PATH=~/isaacsim ./scripts/run.sh   # starts Isaac Sim with the extension; the stage opens by itself
 ```
@@ -17,7 +17,7 @@ The repo is private: `get_stage.sh` needs the [GitHub CLI](https://cli.github.co
 with an account that has access to the repo. The stage contains third-party Unreal assets - do not redistribute.
 
 **Without the scripts:** download `supermarket_stage_v1.zip` from the
-[Releases](https://github.com/saumy007/DigitalTwin_FactoryFloor-Demo/releases) page, unzip it into `stage/`, and start
+[Releases](https://github.com/saumypranatree/pranatree_DT/releases) page, unzip it into `stage/`, and start
 `isaac-sim.sh --ext-folder <repo>/exts --enable hover.extension.python`. To have it every time, add `<repo>/exts` under
 Window > Extensions > ☰ > Settings > Extension Search Paths and turn on AUTOLOAD for `hover.extension.python`.
 
