@@ -85,12 +85,15 @@ exts."hover.extension.python".shelf_color = "0.72,0.72,0.72"
 # readable (7000+ washes the sunlit floor out). Cost measured ~0.3 FPS with the "fast" stream profile.
 # Elevation = degrees above the horizon; azimuth = compass direction of the sun, clockwise from +Y (stage
 # "north"): 180 = -Y (south, entrance side), 270 = -X (west). angle = apparent sun size in degrees (larger =
-# softer shadow edges).
-exts."hover.extension.python".sun_enabled = true
+# softer shadow edges). Off by default (user decision 2026-10-20); the dashboard's Sun button still adds it live.
+exts."hover.extension.python".sun_enabled = false
 exts."hover.extension.python".sun_intensity = 3500.0
 exts."hover.extension.python".sun_elevation_deg = 40.0
 exts."hover.extension.python".sun_azimuth_deg = 240.0
 exts."hover.extension.python".sun_angle_deg = 0.53
+# Renderer shadows (/rtx/shadows/enabled, all lights) when the twin starts. Off by default (user decision
+# 2026-10-20); the dashboard's shadows switch still turns them on. The app's own value is restored on shutdown.
+exts."hover.extension.python".shadows_enabled = false
 # Store environment (dt_environment.py / store_env.py, SIMULATED until real sensors are connected): store air
 # temperature, humidity and CO2 (CO2 follows the number of simulated customers) and fixture temperature incidents
 # for demos (fridge cooling failure, door left open, ventilation failure, AC failure, reset - dashboard "Incident"

@@ -50,6 +50,7 @@ SKY_LIGHT_PRIM = "/Root/SkyLight"   # sky dome of the Unreal export (intensity 0
 # RTX background colour, used when no dome light is seen by the camera (omni.usd.schema.render_settings.rtx:
 # omni:rtx:background:source:color, default (0, 0, 0), carb path below)
 BACKGROUND_COLOR_SETTING = "/rtx/background/source/color"
+SHADOWS_SETTING = "/rtx/shadows/enabled"   # renderer shadow switch (same as twin_bridge.SHADOWS_SETTING)
 _SETTINGS_NAMES = ("hover.extension.python",)  # name used in config/extension.toml [settings]
 
 
@@ -122,6 +123,13 @@ class Extension(omni.ext.IExt):
         self._look_touched = []
         self._look_props = []        # [(paths, property names)] removed again on shutdown (scene_look.clear_properties)
         self._saved_bg_color = None  # /rtx/background/source/color before we set it black
+        # Renderer shadows at start (setting shadows_enabled; the dashboard can switch them later)
+        self._saved_shadows = None
+        if not _flag(_setting(ext_id, "shadows_enabled", True)):
+            settings = carb.settings.get_settings()
+            self._saved_shadows = settings.get(SHADOWS_SETTING)
+            settings.set(SHADOWS_SETTING, False)
+            carb.log_warn(f"[{EXTENSION_TITLE}] renderer shadows off ({SHADOWS_SETTING}, was {self._saved_shadows})")
         self._look_stage = None
         self._stage_sub = omni.usd.get_context().get_stage_event_stream().create_subscription_to_pop(
             self._on_stage_event, name="hover.extension.python.scene_look"
@@ -198,6 +206,9 @@ class Extension(omni.ext.IExt):
             carb.settings.get_settings().set(BACKGROUND_COLOR_SETTING, self._saved_bg_color)
             self._saved_bg_color = None
         twin_bridge.stop()
+        if self._saved_shadows is not None:     # after the bridge, which restores its own value first
+            carb.settings.get_settings().set(SHADOWS_SETTING, self._saved_shadows)
+            self._saved_shadows = None
         dt_store_lights.stop()      # removes the dimmer's session-layer overrides
         dt_environment.stop()
         dt_heatmap.stop()
