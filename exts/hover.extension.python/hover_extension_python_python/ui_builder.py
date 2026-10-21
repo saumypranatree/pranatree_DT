@@ -43,7 +43,7 @@ class UIBuilder:
                 heat_box = CheckBox(
                     "Show Heatmap",
                     default_value=dt_heatmap.is_running(),
-                    tooltip="Placeholder customers, floor heatmap, most visited aisles and the Store Insights window",
+                    tooltip="Placeholder customers, floor heatmap, top aisles (footfall + sales) and the Store Insights window",
                     on_click_fn=self._on_heatmap_toggle,
                 )
                 self.wrapped_ui_elements.append(heat_box)

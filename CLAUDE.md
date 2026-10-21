@@ -13,15 +13,21 @@
 - `dt_info_panels.py` - hover/select info panels (shelves, fridges, vending, lights) drawn with omni.ui.scene.
 - `dt_heatmap.py` - Isaac Sim side of the heatmap: overlay layers (heat / labels / customers), "Store Insights" window.
 - `store_sim.py` - pure numpy: walkable grid, destinations, checkout queues, shopper simulation, heat (unit tested).
+  Aisle rank (rank_aisles / ShopSim.aisle_scores / top_aisles) = 0.5 x visits/max + 0.5 x sales_units/max
+  (AISLE_RANK_WEIGHTS, setting aisle_rank_weights): #1/#2/#3 badges, Store Insights, bridge `aisles` (+ sales_units,
+  score), dashboard Zones page; demoClient.ts rankAisles = same formula (keep in step).
 - `store_layout.py` - pxr only: reads fixtures, customer area, entrance from stage + dt_data.json -> StoreLayout.
 - `extension.py` - starts both on load (settings `panels_autostart`, `heatmap_autostart`), opens the stage on startup
   (`stage_path`, `open_stage_on_startup`), menu + window.
 - `camera_rig.py` - pure pxr: Camera 1 / 2 / 3 poses, glide (ease + slerp), lens fit, data/cameras.json (unit tested).
   dt_heatmap.py drives /OmniverseKit_Persp with TransformPrimCommand inside a SESSION-layer EditContext.
 - `store_env.py` - pure Python: SIMULATED store air (temperature / humidity / CO2 from people + drift), fixture
-  temperature incidents (fridge failure, door open, ventilation, AC, reset; demo speed), thresholds (unit tested).
+  temperature incidents (fridge failure, door open, ventilation, AC, reset; demo speed), thresholds incl.
+  LOW_STOCK_PERCENT = 30 (= types.ts ALERTS.lowStockPercent) (unit tested).
   `dt_environment.py` - Kit side: runs it ~1/s, offsets for panels + bridge, session-layer markers under
-  /DT_Environment (red frame + beacon on fixtures out of range, store sensor post with status light).
+  /DT_Environment (red frame + beacon on fixtures out of range, red frame only on shelves / produce with live stock
+  below 30 % under /DT_Environment/LowStock - built once per fixture, then only visibility toggled; setting
+  low_stock_markers; store sensor post with status light).
   dashboard/src/twin/envSim.ts = the same model for `?demo` (keep both in step).
 - `store_lights.py` - pure Python model (+ pxr-only session-layer helpers): USD lamps (not dome / distant, authored
   intensity > 0) split by the /Root/SM_SMBuilding footprint (20 cm margin): 18 indoor + light grid /Root/SM_Light02 =

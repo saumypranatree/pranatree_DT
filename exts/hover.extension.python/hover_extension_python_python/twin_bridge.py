@@ -164,9 +164,11 @@ def build_state(sim, checkouts, objects, show, mode, glow, camera_current, camer
     def top_item(a):
         return max(a.items, key=lambda i: sim.sales.get(i, 0)) if a.items else "-"
 
-    state["aisles"] = [{"name": a.name, "fixtures": [by_name.get(n, n) for n in a.fixtures],
-                        "visits_per_hour": _num(sim.visits_per_hour(a), 1), "top_item": top_item(a)}
-                       for a in sim.top_aisles()]
+    # ranked by score = footfall + sales (store_sim.rank_aisles, AISLE_RANK_WEIGHTS), best first
+    state["aisles"] = [{"name": r.dest.name, "fixtures": [by_name.get(n, n) for n in r.dest.fixtures],
+                        "visits_per_hour": _num(sim.visits_per_hour(r.dest), 1), "top_item": top_item(r.dest),
+                        "sales_units": int(r.sales_units), "score": _num(r.score, 3)}
+                       for r in sim.aisle_scores()]
     state["products"] = [{"name": n, "units": int(v)} for n, v in sim.sales.most_common(TOP_PRODUCTS)]
     return state
 

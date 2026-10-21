@@ -1,5 +1,5 @@
 [package]
-version = "1.17.0"
+version = "1.18.0"
 category = "Simulation"
 title = "hover.extension.python"
 description = "Digital twin info panels: hover or select shelves, refrigerators, vending machine and lights to see their data"
@@ -36,6 +36,9 @@ exts."hover.extension.python".open_stage_on_startup = true
 # Start the info panels / the heatmap (placeholder customers) when the extension loads.
 exts."hover.extension.python".panels_autostart = true
 exts."hover.extension.python".heatmap_autostart = true
+# Aisle ranking (footfall, sales) weights: score = w0 x visits / best aisle's visits + w1 x units sold / best aisle's
+# units (store_sim.rank_aisles). Used by the #1 / #2 / #3 badges, Store Insights and the dashboard's "Top aisles".
+exts."hover.extension.python".aisle_rank_weights = [0.5, 0.5]
 # Streaming (scripts/run_stream.sh sets it): other panels, menu / status bar, viewport toolbar and HUD hidden,
 # Store Insights floats top-right over it. Normal runs keep the full editor layout.
 exts."hover.extension.python".stream_layout = false
@@ -106,6 +109,10 @@ exts."hover.extension.python".environment_enabled = true
 # 3D markers in the session layer: red frame + beacon on fixtures out of range, store sensor post with a
 # green / amber / red status light.
 exts."hover.extension.python".env_markers = true
+# Red frame (same look, no beacon) around every shelf / produce stand whose live stock is below 30 %
+# (store_env.LOW_STOCK_PERCENT = dashboard ALERTS.lowStockPercent), session layer /DT_Environment/LowStock; built once
+# per fixture, then only shown / hidden as the stock crosses the threshold. Needs environment_enabled.
+exts."hover.extension.python".low_stock_markers = true
 # Store sensor position "a,b" (stage units, floor plane); "" = aisle edge nearest the sales floor centre.
 exts."hover.extension.python".env_sensor_position = ""
 # Store lights (dt_store_lights.py / store_lights.py): USD lamps inside the building footprint + the light grid

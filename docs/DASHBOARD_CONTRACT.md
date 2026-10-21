@@ -49,6 +49,15 @@ running `incidents`, and `history` (last 30 min, 5 s steps) only in the first st
 temperatures and door states in `fixtures` include the incident effects. Normal drift never leaves the safe ranges;
 only incidents do (demo speed: alerts after ~30-90 s, Reset back to normal in ~30 s).
 
+State field `aisles` (ranking changed in extension 1.18): shelf aisles ranked by a score, best first - these are the
+twin's #1 / #2 / #3 badges and the Zones page "Top aisles (footfall + sales)". Per aisle: `visits_per_hour` (footfall,
+as before), `top_item`, and since 1.18 the optional `sales_units` (units sold of the aisle's items in the simulated
+period) and `score` (0..1):
+**score = 0.5 x visits / max visits + 0.5 x sales_units / max sales_units** (each component normalised across the
+aisles by the best aisle's value; 0 while nothing happened). Weights: setting `aisle_rank_weights` (default
+`[0.5, 0.5]`, `store_sim.AISLE_RANK_WEIGHTS`) / `AISLE_RANK_WEIGHTS` in types.ts for `?demo`. A twin before 1.18 sends
+no `sales_units` / `score` and ranks by visits; the dashboard then draws the bars by visits.
+
 Transport (verified on Isaac Sim 5.0 / Kit 107.3, @nvidia/ov-web-rtc 6.7): custom messages of the Kit livestream,
 same WebRTC connection as the video - no extra extension, port or server.
 - web -> Kit: `AppStreamer.sendMessage({event_type, payload})` arrives on Kit's message bus as event
@@ -66,7 +75,9 @@ same WebRTC connection as the video - no extra extension, port or server.
 - Alerts are computed in the dashboard with `ALERTS` in `types.ts` (low stock < 30 %, fridge / vending / bakery
   temperature outside the type's range, door OPEN, checkout queue >= 4, store air: temperature 18-26 °C warning /
   16-28 °C critical, humidity 30-60 % / 20-70 %, CO2 > 1000 / > 1500 ppm). Same numbers as `store_env.py`
-  (TEMP_RANGE, ENV_LIMITS) - change both together. Temperature, door and store air alerts pop up with a sound.
+  (TEMP_RANGE, ENV_LIMITS, LOW_STOCK_PERCENT) - change both together. Temperature, door and store air alerts pop up
+  with a sound. Low stock also shows in the 3D twin (extension >= 1.18): a glowing red frame around every shelf /
+  produce stand below `ALERTS.lowStockPercent` (session layer `/DT_Environment/LowStock`, setting `low_stock_markers`).
 
 ## Rules
 - One browser can watch the stream at a time; a second viewer gets a plain error message.

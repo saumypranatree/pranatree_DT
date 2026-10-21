@@ -1,5 +1,27 @@
 # Changelog
 
+## [1.18.0] - 2026-10-21
+### Added
+- Low-stock red frame in 3D: every shelf / produce stand whose live `stock_percent` (the info panels' value, drift
+  included) is below `store_env.LOW_STOCK_PERCENT = 30` (same number as the dashboard's `ALERTS.lowStockPercent`) gets
+  the glowing red frame of the temperature alerts (12 emissive bars around its bounding box, no beacon - a beacon
+  still means temperature). Session layer only, `/DT_Environment/LowStock/<fixture name>`; a frame is built the first
+  time its fixture is low and afterwards only shown / hidden (visibility), removed with /DT_Environment on stop.
+  With the placeholder data Shelf 4B (22 % +- 3) is framed, 2B (41 %) and 5B (35 %) are not. Setting
+  `low_stock_markers` (default true, needs `environment_enabled`).
+- `store_env.is_low_stock`, `low_stock_paths`, `marker_changes` (pure, unit tested); `dt_environment._frame` shared by
+  temperature and low-stock frames.
+### Changed
+- Aisle ranking = 50 % footfall + 50 % sales: `score = 0.5 x visits / max visits + 0.5 x sales_units / max
+  sales_units` across the shelf aisles (`store_sim.rank_aisles`, `ShopSim.aisle_scores`; `top_aisles` now ranks by
+  it). Units sold are counted per destination (`Destination.sales_units`). Weights: setting `aisle_rank_weights`
+  (default `[0.5, 0.5]`, `store_sim.AISLE_RANK_WEIGHTS`). Used by the twin's #1 / #2 / #3 badges, the Store Insights
+  list ("Top aisles", bar = score, value = visits / h + units sold) and the bridge.
+- Contract: `TwinState.aisles[]` gains optional `sales_units` and `score` (0..1); `visits_per_hour` stays. Order = by
+  score. Dashboard Zones page "Most visited aisles" -> "Top aisles (footfall + sales)" with visits / h, units sold and
+  the score; the `?demo` client ranks with the same formula (`demoClient.ts rankAisles`, `AISLE_RANK_WEIGHTS` in
+  types.ts). Older twins without `score` still display (bars by visits).
+
 ## [1.17.0] - 2026-10-15
 ### Added
 - Look dev (docs/LOOK_DEV.md), all in the session layer and removed on shutdown, no render cost:

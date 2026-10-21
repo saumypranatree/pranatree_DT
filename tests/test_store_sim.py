@@ -125,6 +125,78 @@ class ShopSimTest(unittest.TestCase):
         self.assertEqual(set(sim.kinds()) | {"cart", "basket"}, {"cart", "basket"})
 
 
+class AisleRankTest(unittest.TestCase):
+    """Aisle ranking: score = 0.5 * footfall_norm + 0.5 * sales_norm (store_sim.rank_aisles)."""
+
+    @staticmethod
+    def aisle(name, visits, units):
+        d = store_sim.Destination(name, "aisle", [], (0, 0, 1, 1), [])
+        d.visits, d.sales_units = visits, units
+        return d
+
+    def test_score_is_half_footfall_half_sales(self):
+        a = self.aisle("Aisle 1", 100, 10)      # most visited, sells little
+        b = self.aisle("Aisle 2", 60, 50)       # fewer visits, best seller
+        c = self.aisle("Aisle 3", 80, 20)
+        ranked = store_sim.rank_aisles([a, b, c])
+        self.assertEqual([r.dest.name for r in ranked], ["Aisle 2", "Aisle 1", "Aisle 3"])
+        r2 = ranked[0]
+        self.assertAlmostEqual(r2.footfall_norm, 0.6)
+        self.assertAlmostEqual(r2.sales_norm, 1.0)
+        self.assertAlmostEqual(r2.score, 0.8)
+        self.assertEqual((r2.visits, r2.sales_units), (60, 50))
+        self.assertAlmostEqual(ranked[1].score, 0.5 * 1.0 + 0.5 * 0.2)
+        self.assertAlmostEqual(ranked[2].score, 0.5 * 0.8 + 0.5 * 0.4)
+        # equal scores (0.6 each, float noise aside) -> more visits first
+        self.assertAlmostEqual(ranked[1].score, ranked[2].score)
+
+    def test_weights(self):
+        a, b = self.aisle("Aisle 1", 100, 10), self.aisle("Aisle 2", 60, 50)
+        self.assertEqual(store_sim.rank_aisles([a, b], (1.0, 0.0))[0].dest.name, "Aisle 1")   # footfall only
+        self.assertEqual(store_sim.rank_aisles([a, b], (0.0, 1.0))[0].dest.name, "Aisle 2")   # sales only
+        self.assertEqual(store_sim.AISLE_RANK_WEIGHTS, (0.5, 0.5))
+
+    def test_parse_rank_weights(self):
+        self.assertEqual(store_sim.parse_rank_weights([0.7, 0.3]), (0.7, 0.3))
+        self.assertEqual(store_sim.parse_rank_weights("0.6, 0.4"), (0.6, 0.4))
+        for bad in (None, [], [1.0], [0.5, 0.5, 0.0], "x,y", [-1.0, 2.0], [0.0, 0.0], [float("nan"), 1.0]):
+            self.assertEqual(store_sim.parse_rank_weights(bad), (0.5, 0.5), bad)
+
+    def test_nothing_yet_and_ties(self):
+        a, b = self.aisle("Aisle 1", 0, 0), self.aisle("Aisle 2", 0, 0)
+        ranked = store_sim.rank_aisles([a, b])
+        self.assertEqual([r.score for r in ranked], [0.0, 0.0])
+        self.assertEqual([r.dest.name for r in ranked], ["Aisle 1", "Aisle 2"])   # given order kept
+        self.assertEqual(store_sim.rank_aisles([]), [])
+        c, d = self.aisle("Aisle 3", 10, 0), self.aisle("Aisle 4", 0, 0)
+        self.assertEqual([r.dest.name for r in store_sim.rank_aisles([d, c])], ["Aisle 3", "Aisle 4"])
+
+    def test_sim_counts_units_per_aisle(self):
+        fixtures = [
+            Fixture("SM_Shelf_1A", "shelf", (400, 600, 1000, 700), ["Cola", "Chips"]),
+            Fixture("SM_Shelf_1B", "shelf", (400, 900, 1000, 1000), ["Rice"]),
+            Fixture("SM_Shelf_2A", "shelf", (1200, 600, 1800, 700), ["Soap"]),
+            Fixture("SM_CheckoutCounter_01", "checkout", (700, 200, 830, 430), status="OPEN"),
+        ]
+        grid, dests, checkouts = store_sim.build_store(fixtures, [], (0, 0, 2000, 1400), U, entrance=(900, 50))
+        sim = store_sim.ShopSim(grid, dests, checkouts, num_customers=12, seed=4)
+        sim.prewarm(1800)
+        aisles = [d for d in dests if d.zone == "aisle"]
+        self.assertEqual(len(aisles), 2)
+        self.assertEqual(sum(d.sales_units for d in aisles), sum(sim.sales.values()))
+        for d in aisles:
+            self.assertEqual(d.sales_units, sum(sim.sales[i] for i in d.items))
+        ranked = sim.aisle_scores()
+        self.assertEqual(sim.top_aisles(), [r.dest for r in ranked])
+        self.assertEqual(sim.top_aisles(1), [ranked[0].dest])
+        self.assertGreaterEqual(ranked[0].score, ranked[1].score)
+        self.assertAlmostEqual(max(r.footfall_norm for r in ranked), 1.0)
+        self.assertAlmostEqual(max(r.sales_norm for r in ranked), 1.0)
+        # a new simulation on the same layout starts from zero units
+        store_sim.ShopSim(grid, dests, checkouts, num_customers=12, seed=5)
+        self.assertEqual([d.sales_units for d in aisles], [0, 0])
+
+
 class MovementTest(unittest.TestCase):
     """Real walking pace, gentle stops, smooth turning, straight paths that stay on the floor."""
 

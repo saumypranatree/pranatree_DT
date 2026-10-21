@@ -8,7 +8,11 @@
     - every fixture whose temperature is out of range gets a glowing red frame around its bounding box and a red
       beacon above it (a wall-fridge cabinet and its doors share one frame);
     - one store sensor (post + sensor head + status light) on the sales floor; the light is green / amber / red
-      with the worst of air temperature, humidity and CO2.
+      with the worst of air temperature, humidity and CO2;
+    - every shelf / produce stand whose live stock_percent is below store_env.LOW_STOCK_PERCENT (30 %, the
+      dashboard's low-stock alert) gets the same glowing red frame (no beacon - a beacon means temperature) under
+      /DT_Environment/LowStock. A fixture's frame is built the first time its stock is low and afterwards only
+      shown / hidden (visibility) as the stock value crosses the threshold (setting low_stock_markers).
 * Incidents (demo): trigger("fridge_failure" | "door_open" | "ventilation_failure" | "ac_failure" | "reset", target).
 """
 
@@ -27,6 +31,7 @@ _GLOBAL_HANDLE = "_dt_environment_instance"
 SESSION_ROOT = "/DT_Environment"
 TICK_S = 1.0
 MARKERS = True                 # 3D markers on / off (setting env_markers)
+LOW_STOCK_MARKERS = True       # red frame on low-stock shelves / produce (setting low_stock_markers)
 ALERT_RGB = (1.0, 0.12, 0.08)
 ALERT_GLOW = 1500.0            # emissive intensity of the alert frames / beacons (readable under any lighting)
 FRAME_M = 0.05                 # thickness of the alert frame bars
@@ -92,6 +97,7 @@ class DTEnvironment:
         self._alert_paths = None     # fixture paths framed right now
         self._sensor_level = None
         self._sensor_built = False
+        self._low_shown = {}         # low-stock frames built: fixture path -> visible now
 
     # ---------------------------------------------------------------- lifecycle
     def start(self):
@@ -151,7 +157,7 @@ class DTEnvironment:
         if hm is not None and hm.sim is not None:
             self.model.set_customers(len(hm.sim.customers))
         self.model.update(now)
-        if not MARKERS:
+        if not MARKERS and not LOW_STOCK_MARKERS:
             return
         stage = omni.usd.get_context().get_stage()
         if stage is None:
@@ -160,6 +166,11 @@ class DTEnvironment:
         if key != self._stage_key:
             self._stage_key = key
             self._alert_paths, self._sensor_level, self._sensor_built = None, None, False
+            self._low_shown = {}
+        if LOW_STOCK_MARKERS:
+            self._update_low_stock(stage, now)
+        if not MARKERS:
+            return
         if not self._sensor_built and hm is not None and hm.lay is not None and hm.sim is not None:
             self._sensor_built = self._build_sensor(stage, hm.lay)
         if self._sensor_built:
@@ -201,6 +212,21 @@ class DTEnvironment:
                 if store_env.temp_out_of_range(e["type"], self.fixture_temp(path, e, now)):
                     out.add(path)
         return frozenset(p for p in out if self._objects[p].get("cabinet") not in out)
+
+    def fixture_stock(self, path, entry, now):
+        """Live stock_percent as the panels / dashboard show it (drift), None without one."""
+        if "stock_percent" not in entry:
+            return None
+        from . import dt_info_panels
+
+        panels = _instance(dt_info_panels)
+        if panels is not None:
+            return panels._live_values(_Ref(path, entry), now - panels._t0).get("stock_percent")
+        return float(entry["stock_percent"])
+
+    def low_stock_paths(self, now):
+        """Shelves / produce stands below the low-stock threshold right now."""
+        return store_env.low_stock_paths(self._objects, lambda p, e: self.fixture_stock(p, e, now))
 
     def state(self, with_history=False):
         return self.model.state(time.monotonic(), with_history=with_history)
@@ -264,13 +290,51 @@ class DTEnvironment:
         UsdShade.MaterialBindingAPI.Apply(sph.GetPrim()).Bind(mat)
         return sph
 
+    def _frame(self, stage, root, path, cache, mat, units_per_m):
+        """Red frame (12 bars along the edges of the fixture's world bounding box, a little outside it) as
+        children of the Xform `root`. Caller sets the session edit target. -> (lo, hi) corners, None when the
+        fixture has no prim / bounds."""
+        prim = stage.GetPrimAtPath(path)
+        if not prim or not prim.IsValid():
+            return None
+        rng = cache.ComputeWorldBound(prim).ComputeAlignedRange()
+        if rng.IsEmpty():
+            return None
+        t = FRAME_M * units_per_m
+        pad = FRAME_PAD_M * units_per_m
+        lo = [rng.GetMin()[i] - pad for i in range(3)]
+        hi = [rng.GetMax()[i] + pad for i in range(3)]
+        c = [(lo[i] + hi[i]) / 2.0 for i in range(3)]
+        d = [hi[i] - lo[i] for i in range(3)]
+        UsdGeom.Xform.Define(stage, root).GetPrim().SetCustomDataByKey("dt:fixture", path)
+        n = 0
+        for axis in range(3):           # 4 bars parallel to each axis
+            o1, o2 = [i for i in range(3) if i != axis]
+            for s1 in (lo[o1], hi[o1]):
+                for s2 in (lo[o2], hi[o2]):
+                    center = list(c)
+                    center[o1], center[o2] = s1, s2
+                    size = [t, t, t]
+                    size[axis] = d[axis] + t
+                    self._box(stage, f"{root}/E{n:02d}", center, size, mat)
+                    n += 1
+        return lo, hi
+
+    @staticmethod
+    def _units_per_m(stage):
+        return 1.0 / (UsdGeom.GetStageMetersPerUnit(stage) or 0.01)
+
+    @staticmethod
+    def _bbox_cache():
+        return UsdGeom.BBoxCache(Usd.TimeCode.Default(), [UsdGeom.Tokens.default_, UsdGeom.Tokens.render])
+
     def _build_alerts(self, stage, paths):
-        """Red frame (12 bars along the bounding box edges) + beacon above every fixture out of range.
+        """Red frame + beacon above every fixture out of range.
         Rebuilt only when the set of fixtures changes (an incident starts / ends)."""
         self._alert_paths = paths
-        units_per_m = 1.0 / (UsdGeom.GetStageMetersPerUnit(stage) or 0.01)
+        units_per_m = self._units_per_m(stage)
         up = 2 if UsdGeom.GetStageUpAxis(stage) == UsdGeom.Tokens.z else 1
-        cache = UsdGeom.BBoxCache(Usd.TimeCode.Default(), [UsdGeom.Tokens.default_, UsdGeom.Tokens.render])
+        cache = self._bbox_cache()
         with Usd.EditContext(stage, stage.GetSessionLayer()):
             if stage.GetPrimAtPath(SESSION_ROOT + "/Alerts"):
                 stage.RemovePrim(SESSION_ROOT + "/Alerts")
@@ -279,37 +343,44 @@ class DTEnvironment:
             UsdGeom.Xform.Define(stage, SESSION_ROOT)
             UsdGeom.Xform.Define(stage, SESSION_ROOT + "/Alerts")
             mat = self._look(stage, "Alert", ALERT_RGB, ALERT_GLOW)
-            t = FRAME_M * units_per_m
-            pad = FRAME_PAD_M * units_per_m
             for k, path in enumerate(sorted(paths)):
-                prim = stage.GetPrimAtPath(path)
-                if not prim or not prim.IsValid():
-                    continue
-                rng = cache.ComputeWorldBound(prim).ComputeAlignedRange()
-                if rng.IsEmpty():
-                    continue
-                lo = [rng.GetMin()[i] - pad for i in range(3)]
-                hi = [rng.GetMax()[i] + pad for i in range(3)]
-                c = [(lo[i] + hi[i]) / 2.0 for i in range(3)]
-                d = [hi[i] - lo[i] for i in range(3)]
                 root = f"{SESSION_ROOT}/Alerts/A_{k:02d}"
-                UsdGeom.Xform.Define(stage, root).GetPrim().SetCustomDataByKey("dt:fixture", path)
-                n = 0
-                for axis in range(3):           # 4 bars parallel to each axis
-                    o1, o2 = [i for i in range(3) if i != axis]
-                    for s1 in (lo[o1], hi[o1]):
-                        for s2 in (lo[o2], hi[o2]):
-                            center = list(c)
-                            center[o1], center[o2] = s1, s2
-                            size = [t, t, t]
-                            size[axis] = d[axis] + t
-                            self._box(stage, f"{root}/E{n:02d}", center, size, mat)
-                            n += 1
-                top = list(c)
+                box = self._frame(stage, root, path, cache, mat, units_per_m)
+                if box is None:
+                    continue
+                lo, hi = box
+                top = [(lo[i] + hi[i]) / 2.0 for i in range(3)]
                 top[up] = hi[up] + BEACON_LIFT_M * units_per_m
                 self._sphere(stage, f"{root}/Beacon", top, BEACON_M * units_per_m, mat)
         if paths:
             _log(f"temperature alert markers: {sorted(paths)}")
+
+    def _update_low_stock(self, stage, now):
+        """Red frame on every shelf / produce stand with low stock. A frame is built once (the first time that
+        fixture is low) and afterwards only shown / hidden; nothing is authored while the set does not change."""
+        create, show, hide = store_env.marker_changes(self._low_shown, self.low_stock_paths(now))
+        if not (create or show or hide):
+            return
+        with Usd.EditContext(stage, stage.GetSessionLayer()):
+            if create:
+                units_per_m = self._units_per_m(stage)
+                cache = self._bbox_cache()
+                UsdGeom.Xform.Define(stage, SESSION_ROOT)
+                UsdGeom.Xform.Define(stage, SESSION_ROOT + "/LowStock")
+                mat = self._look(stage, "Alert", ALERT_RGB, ALERT_GLOW)
+                for path in create:
+                    root = f"{SESSION_ROOT}/LowStock/{_prim_name(path)}"
+                    if self._frame(stage, root, path, cache, mat, units_per_m) is None and stage.GetPrimAtPath(root):
+                        stage.RemovePrim(root)
+                    self._low_shown[path] = True     # also when it has no bounds: not retried every second
+            for path, visible in [(p, True) for p in show] + [(p, False) for p in hide]:
+                prim = stage.GetPrimAtPath(f"{SESSION_ROOT}/LowStock/{_prim_name(path)}")
+                if prim:
+                    UsdGeom.Imageable(prim).CreateVisibilityAttr().Set(
+                        UsdGeom.Tokens.inherited if visible else UsdGeom.Tokens.invisible)
+                self._low_shown[path] = visible
+        _log(f"low-stock markers (stock below {store_env.LOW_STOCK_PERCENT:.0f} %): "
+             f"{sorted(p for p, v in self._low_shown.items() if v)}")
 
     def _sensor_spot(self, lay):
         """Sensor position (a, b): setting, else the walkable cell next to a fixture closest to the centre of
@@ -395,6 +466,12 @@ class DTEnvironment:
 
 
 # ------------------------------------------------------------------ helpers
+def _prim_name(path):
+    """Fixture path -> valid prim name for its marker ("/Root/SM_Shelf_4B" -> "SM_Shelf_4B")."""
+    name = "".join(ch if ch.isalnum() or ch == "_" else "_" for ch in path.rstrip("/").rsplit("/", 1)[-1])
+    return name if name and not name[0].isdigit() else "F_" + name
+
+
 def _instance(module):
     inst = getattr(builtins, module._GLOBAL_HANDLE, None)
     return inst if inst is not None and getattr(inst, "_running", False) else None

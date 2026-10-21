@@ -17,7 +17,7 @@ const FEATURES: Feature[] = [
     icon: 'people',
     title: 'Shoppers and a heatmap',
     text: 'Virtual shoppers walk in, visit shelves, fridges, produce and the bakery, queue at the checkouts and leave. '
-      + 'A heatmap on the floor shows where they walk and stand most; the Zones page ranks the busiest aisles.',
+      + 'A heatmap on the floor shows where they walk and stand most; the Zones page ranks the top aisles by footfall and sales.',
     simulated: true,
   },
   {

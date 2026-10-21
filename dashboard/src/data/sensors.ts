@@ -138,7 +138,7 @@ export const SENSOR_AREAS: SensorArea[] = [
     id: 'shelves',
     title: 'Shelves',
     icon: 'shelves',
-    summary: 'Stock level on the top-performing shelves (the most visited aisles on the Zones page) and shopper visits per aisle.',
+    summary: 'Stock level on the top-performing shelves (the top aisles on the Zones page) and shopper visits per aisle.',
     pick: {
       headline: 'Pilot one shelf-camera service (Captana or ParallelDots) on the top-performing shelves; aisle visits from CCTV analytics or VS125',
       why: 'Shelf cameras need no shelf rebuild and also give planogram data. Load-cell shelving has no verifiable public spec, '
@@ -147,7 +147,7 @@ export const SENSOR_AREAS: SensorArea[] = [
     feeds: [
       { field: 'fixtures[].stock_percent', shows: 'Shelves page stock %, low-stock alerts' },
       { field: 'fixtures[].num_products', shows: 'Shelves page "Products"' },
-      { field: 'aisles[].visits_per_hour', shows: 'Zones page most visited aisles' },
+      { field: 'aisles[].visits_per_hour', shows: 'Zones page top aisles (footfall half of the rank)' },
       { field: 'zones[].visits_per_hour', shows: 'Zones page visits per hour' },
     ],
     caveats: [
@@ -446,7 +446,7 @@ export const VISION_USES: VisionUse[] = [
     sensorType: 'zone_counter',
     feeds: [
       { field: 'zones[].visits_per_hour', shows: 'Zones page visits per hour' },
-      { field: 'aisles[].visits_per_hour', shows: 'Zones page most visited aisles' },
+      { field: 'aisles[].visits_per_hour', shows: 'Zones page top aisles (footfall half of the rank)' },
       { field: 'store.avg_stop_s', shows: 'Zones / Checkouts page "Avg stop"' },
       { field: 'heatmap layer', shows: 'Heatmap in the 3D twin (track positions mapped to the store floor)' },
     ],

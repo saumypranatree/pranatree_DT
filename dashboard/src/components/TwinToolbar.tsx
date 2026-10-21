@@ -23,7 +23,7 @@ type LayerName = 'heatmap' | 'customers' | 'aisles' | 'roof';
 const LAYERS: { key: LayerName; label: string; title: string }[] = [
   { key: 'heatmap', label: 'Heatmap', title: 'Footfall heatmap on the floor' },
   { key: 'customers', label: 'Shoppers', title: 'Simulated customers' },
-  { key: 'aisles', label: 'Aisles', title: 'Most visited aisles (#1 / #2 / #3 badges)' },
+  { key: 'aisles', label: 'Aisles', title: 'Top aisles by footfall + sales (#1 / #2 / #3 badges)' },
   { key: 'roof', label: 'Roof', title: 'Glass ceiling of the store (off = look inside; Cam 2 switches it off)' },
 ];
 

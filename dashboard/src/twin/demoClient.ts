@@ -7,7 +7,7 @@
  * Camera 1 / 2 / 3, save_camera just marks that camera as shown.
  */
 import type { TwinClient, Unsubscribe } from './TwinClient';
-import { ALERTS, LIGHT_LIMITS } from './types';
+import { AISLE_RANK_WEIGHTS, ALERTS, LIGHT_LIMITS } from './types';
 import { EnvSim } from './envSim';
 import { LightsSim, OutdoorSim } from './lightsSim';
 import type {
@@ -44,7 +44,23 @@ interface FixtureSim {
 }
 
 interface CheckoutSim { stat: CheckoutStat; }
-interface AisleSim { name: string; fixtures: string[]; items: string[]; rate: number; }
+interface AisleSim { name: string; fixtures: string[]; items: string[]; rate: number; units: number; }
+
+/** Same ranking as the twin (store_sim.rank_aisles): score = w_footfall x visits / max visits + w_sales x units /
+ *  max units across the aisles (0 when nothing yet); ties -> more visits, then more units, then given order. */
+export function rankAisles<T extends { visits_per_hour: number; sales_units?: number }>(
+  aisles: T[], weights = AISLE_RANK_WEIGHTS,
+): (T & { score: number })[] {
+  const maxV = Math.max(0, ...aisles.map((a) => a.visits_per_hour));
+  const maxS = Math.max(0, ...aisles.map((a) => a.sales_units ?? 0));
+  return aisles
+    .map((a) => {
+      const fn = maxV > 0 ? a.visits_per_hour / maxV : 0;
+      const sn = maxS > 0 ? (a.sales_units ?? 0) / maxS : 0;
+      return { ...a, score: Math.round((weights.footfall * fn + weights.sales * sn) * 1000) / 1000 };
+    })
+    .sort((x, y) => y.score - x.score || y.visits_per_hour - x.visits_per_hour || (y.sales_units ?? 0) - (x.sales_units ?? 0));
+}
 
 const ZONES: { zone: string; title: string; rate: number }[] = [
   { zone: 'aisle', title: 'Shelf aisles', rate: 210 },
@@ -213,14 +229,20 @@ export class DemoClient implements TwinClient {
       if (o.type !== 'shelf' && o.type !== 'produce') continue;
       const m = /SM_Shelf_(\d+)[A-Za-z]*$/.exec(path);
       const name = m ? `Aisle ${m[1]}` : o.type === 'produce' ? 'Produce stands' : 'Bread shelves';
-      const g = groups.get(name) ?? { name, fixtures: [], items: [], rate: 0 };
+      const g = groups.get(name) ?? { name, fixtures: [], items: [], rate: 0, units: 0 };
       g.fixtures.push(path);
       g.items.push(...(o.items ?? []));
       groups.set(name, g);
     }
     this.aisles = [...groups.values()];
     this.aisles.forEach((a, i) => (a.rate = 25 + ((i * 37) % 60) + this.rand() * 15));
-    for (const a of this.aisles) for (const it of a.items) this.sales.set(it, Math.floor(this.rand() * 40));
+    for (const a of this.aisles) {
+      for (const it of a.items) {
+        const n = Math.floor(this.rand() * 40);
+        this.sales.set(it, n);
+        a.units += n;
+      }
+    }
     this.visitsTotal = Math.round((ZONES.reduce((s, z) => s + z.rate, 0) * START_SIM_S) / 3600);
     this.env = new EnvSim(data.objects ?? {}, this.rand);
     this.env.prefill(0, 1800);   // 30 minutes of history for the chart
@@ -293,7 +315,9 @@ export class DemoClient implements TwinClient {
       a.rate = clamp(a.rate + (r() - 0.5) * 4, 8, 140);
       if (a.items.length && r() < a.rate / 120) {
         const item = a.items[Math.floor(r() * Math.min(a.items.length, 3 + Math.floor(r() * a.items.length)))];
-        this.sales.set(item, (this.sales.get(item) ?? 0) + 1 + Math.floor(r() * 2));
+        const units = 1 + Math.floor(r() * 2);
+        this.sales.set(item, (this.sales.get(item) ?? 0) + units);
+        a.units += units;
       }
     }
 
@@ -318,14 +342,13 @@ export class DemoClient implements TwinClient {
   private buildState(): TwinState {
     const carts = Math.round(this.customers * 0.42);
     const zones = ZONES.map((z, i) => ({ zone: z.zone, title: z.title, visits_per_hour: Math.round(this.zoneRates[i]) }));
-    const aisles: AisleStat[] = this.aisles
-      .map((a) => ({
-        name: a.name,
-        fixtures: [...a.fixtures],
-        visits_per_hour: Math.round(a.rate),
-        top_item: a.items.reduce((best, it) => ((this.sales.get(it) ?? 0) > (this.sales.get(best) ?? -1) ? it : best), a.items[0] ?? '-'),
-      }))
-      .sort((x, y) => y.visits_per_hour - x.visits_per_hour);
+    const aisles: AisleStat[] = rankAisles(this.aisles.map((a) => ({
+      name: a.name,
+      fixtures: [...a.fixtures],
+      visits_per_hour: Math.round(a.rate),
+      top_item: a.items.reduce((best, it) => ((this.sales.get(it) ?? 0) > (this.sales.get(best) ?? -1) ? it : best), a.items[0] ?? '-'),
+      sales_units: a.units,
+    })));
     const products = [...this.sales.entries()]
       .map(([name, units]) => ({ name, units }))
       .sort((a, b) => b.units - a.units)

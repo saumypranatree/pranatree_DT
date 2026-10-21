@@ -8,10 +8,12 @@ What it shows
       walking pace and turn smoothly.
     * A floor heatmap built from where those customers walk and stop:
       green = few people, yellow = medium, red = most people. Floor nobody uses stays clear.
-    * The TOP_AISLES_MARKED most visited shelf aisles outlined on the floor with a small rank badge
-      (#1 / #2 / #3); their details (visits / hour, top item) are listed in Store Insights.
+    * The TOP_AISLES_MARKED top shelf aisles outlined on the floor with a small rank badge (#1 / #2 / #3),
+      ranked by footfall + sales (store_sim.rank_aisles: 50 % visits + 50 % units sold, each normalised across
+      the aisles; setting aisle_rank_weights); their details (visits / hour, units sold, top item) are listed in
+      Store Insights.
     * A "Store Insights (placeholder)" window: customers (carts / baskets), time in store, visits per
-      zone, checkout queues and waiting times, busiest aisles, best-selling products, on/off switches.
+      zone, checkout queues and waiting times, top aisles, best-selling products, on/off switches.
 
 Where the numbers come from (all placeholder, nothing is real)
     * Fixture positions are read from the stage using the prim paths in dt_data.json; the customer
@@ -63,7 +65,7 @@ HEAT_REDRAW_S = 10.0          # heat texture refresh. Each upload blocks Kit ~15
                               # independent of texture size), so keep it rare; heat changes slowly anyway
 HEAT_FLIP_V = False           # True if the heat image shows up mirrored north <-> south on the floor
 HEAT_TEXTURE = "dt_heatmap"   # in-scene mode: material texture "dynamic://dt_heatmap" (lives in memory)
-LABEL_REDRAW_S = 5.0          # how often the most-visited-aisle labels are checked
+LABEL_REDRAW_S = 5.0          # how often the top-aisle labels are checked
 TOP_AISLES_MARKED = 3
 BADGE_LIFT_M = 2.4            # rank badge height above the floor (just above the shelves)
 HEAT_LIFT_M = 0.03            # heatmap height above the floor
@@ -493,7 +495,7 @@ class DTHeatmap:
         the ranking changes."""
         if not self._show["aisles"]:
             return
-        ranked = [a for a in self.sim.top_aisles(TOP_AISLES_MARKED) if a.visits > 0]
+        ranked = [a.dest for a in self.sim.aisle_scores()[:TOP_AISLES_MARKED] if a.score > 0]
         key = [a.name for a in ranked]
         if key == self._last_labels:
             return
@@ -915,7 +917,7 @@ class DTHeatmap:
                                 self._cam_buttons[name] = ui.Button(name, clicked_fn=lambda n=name: self._on_camera(n))
                             ui.Button("Reset cameras", clicked_fn=self._reset_cameras)
                         L["camera_status"] = ui.Label("", style={"color": 0xFF8AA0B0, "font_size": 12})
-                        for key, text in (("heat", "Heatmap"), ("customers", "Customers"), ("aisles", "Most visited aisles")):
+                        for key, text in (("heat", "Heatmap"), ("customers", "Customers"), ("aisles", "Top aisles")):
                             with ui.HStack(height=22):
                                 cb = ui.CheckBox(width=22)
                                 cb.model.set_value(self._show[key])
@@ -954,8 +956,8 @@ class DTHeatmap:
                         ui.Label("Checkouts (waiting now / avg. wait)", style={"font_size": 15})
                         L["checkouts"] = [self._bar_row(value_width=110) for _ in range(6)]
                         ui.Spacer(height=6)
-                        ui.Label("Most visited aisles (visits per hour)", style={"font_size": 15})
-                        L["aisles"] = [self._bar_row(value_width=70, name_width=220) for _ in range(6)]
+                        ui.Label("Top aisles (footfall + sales: visits / h, units sold)", style={"font_size": 15})
+                        L["aisles"] = [self._bar_row(value_width=110, name_width=200) for _ in range(6)]
                         ui.Spacer(height=6)
                         ui.Label("Best-selling products (units)", style={"font_size": 15})
                         L["products"] = [self._bar_row() for _ in range(8)]
@@ -1058,12 +1060,13 @@ class DTHeatmap:
             (c.label, len(c.queue), f"{len(c.queue)} / {c.avg_wait():.0f} s") if c.usable
             else (c.label, 0, "closed") for c in cos
         ])
-        ranked = s.top_aisles()
         def top_item(a):
             return max(a.items, key=lambda i: s.sales.get(i, 0)) if a.items else "-"
 
-        self._fill_bars(L["aisles"], [(f"#{k + 1} {a.name} - top: {top_item(a)}", a.visits,
-                                       f"{s.visits_per_hour(a):.0f} / h") for k, a in enumerate(ranked)],
+        # bar = score (footfall + sales), value = both components
+        self._fill_bars(L["aisles"], [(f"#{k + 1} {r.dest.name} - top: {top_item(r.dest)}", r.score,
+                                       f"{s.visits_per_hour(r.dest):.0f}/h  {r.sales_units} u")
+                                      for k, r in enumerate(s.aisle_scores())],
                         colors=[_rgba(c) for c in RANK_COLORS])
         best = s.sales.most_common(len(L["products"]))
         self._fill_bars(L["products"], [(f"{k + 1}. {n}", v, str(v)) for k, (n, v) in enumerate(best)])

@@ -76,9 +76,17 @@ class BuildStateTest(unittest.TestCase):
     def test_aisles_ranked_with_paths(self):
         aisles = self.state["aisles"]
         self.assertTrue(aisles)
-        vph = [a["visits_per_hour"] for a in aisles]
-        self.assertEqual(vph, sorted(vph, reverse=True))
-        self.assertEqual(sorted(aisles[0]["fixtures"]), ["/Root/SM_Shelf_1A", "/Root/SM_Shelf_1B"])
+        scores = [a["score"] for a in aisles]
+        self.assertEqual(scores, sorted(scores, reverse=True))      # ranked by footfall + sales, best first
+        for a in aisles:
+            self.assertIn("visits_per_hour", a)
+            self.assertIsInstance(a["sales_units"], int)
+            self.assertTrue(0.0 <= a["score"] <= 1.0)
+        ranked = self.sim.aisle_scores()
+        self.assertEqual([a["name"] for a in aisles], [r.dest.name for r in ranked])
+        self.assertEqual(aisles[0]["sales_units"], ranked[0].sales_units)
+        by_name = {a["name"]: a for a in aisles}
+        self.assertEqual(sorted(by_name["Aisle 1"]["fixtures"]), ["/Root/SM_Shelf_1A", "/Root/SM_Shelf_1B"])
 
     def test_products_sorted(self):
         units = [p["units"] for p in self.state["products"]]

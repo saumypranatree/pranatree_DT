@@ -30,6 +30,10 @@ ENV_LIMITS = {
     "humidity_pct": {"warning": (30.0, 60.0), "critical": (20.0, 70.0)},
     "co2_ppm": {"warning": (None, 1000.0), "critical": (None, 1500.0)},
 }
+# Low stock: shelf / produce stock_percent below this -> red frame in the 3D scene (dt_environment) and a low-stock
+# alert on the dashboard (ALERTS.lowStockPercent - keep both the same).
+LOW_STOCK_PERCENT = 30.0
+LOW_STOCK_TYPES = ("shelf", "produce")
 
 # ------------------------------------------------------------------ normal store (placeholder physics)
 OUTDOOR_CO2 = 420.0           # ppm, fresh outdoor air
@@ -82,6 +86,27 @@ def temp_out_of_range(kind, value):
     """True when a fixture temperature is outside its safe range (TEMP_RANGE)."""
     rng = TEMP_RANGE.get(kind)
     return rng is not None and value is not None and not (rng[0] <= value <= rng[1])
+
+
+def is_low_stock(kind, stock_percent):
+    """True for a shelf / produce stand whose stock is below LOW_STOCK_PERCENT (same rule as the dashboard)."""
+    return kind in LOW_STOCK_TYPES and stock_percent is not None and stock_percent < LOW_STOCK_PERCENT
+
+
+def low_stock_paths(objects, stock_of):
+    """Fixtures with low stock. objects: {path: entry}; stock_of(path, entry) -> live stock_percent or None."""
+    return frozenset(p for p, e in objects.items()
+                     if e.get("type") in LOW_STOCK_TYPES and "stock_percent" in e and is_low_stock(e["type"], stock_of(p, e)))
+
+
+def marker_changes(shown, wanted):
+    """Show / hide plan for markers that are created once and then only shown or hidden.
+    shown: {path: visible now} of the markers that exist; wanted: paths that should be visible.
+    -> (create, show, hide): new markers to build (visible), existing hidden ones to show, visible ones to hide."""
+    create = sorted(p for p in wanted if p not in shown)
+    show = sorted(p for p in wanted if p in shown and not shown[p])
+    hide = sorted(p for p, vis in shown.items() if vis and p not in wanted)
+    return create, show, hide
 
 
 def steady_co2(people):

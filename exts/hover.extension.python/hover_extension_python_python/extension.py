@@ -41,7 +41,7 @@ from isaacsim.gui.components.menu import MenuItemDescription
 from omni.kit.menu.utils import add_menu_items, remove_menu_items
 
 from . import (dt_environment, dt_heatmap, dt_info_panels, dt_store_lights, paths, perf_monitor, scene_look, store_lights,
-               twin_bridge)
+               store_sim, twin_bridge)
 from .global_variables import EXTENSION_DESCRIPTION, EXTENSION_TITLE
 from .ui_builder import UIBuilder
 
@@ -136,6 +136,9 @@ class Extension(omni.ext.IExt):
         )
         self._apply_scene_look()
 
+        # Aisle ranking weights (footfall, sales): #1/#2/#3 badges, Store Insights, dashboard Zones page
+        store_sim.AISLE_RANK_WEIGHTS = store_sim.parse_rank_weights(_setting(ext_id, "aisle_rank_weights", None))
+
         # Main functionality starts immediately
         if _setting(ext_id, "panels_autostart", True):
             dt_info_panels.start(data_file=self._data_file)
@@ -144,6 +147,7 @@ class Extension(omni.ext.IExt):
         # Simulated store environment (air temperature / humidity / CO2) + fixture temperature incidents
         if _flag(_setting(ext_id, "environment_enabled", True)):
             dt_environment.MARKERS = _flag(_setting(ext_id, "env_markers", True))
+            dt_environment.LOW_STOCK_MARKERS = _flag(_setting(ext_id, "low_stock_markers", True))
             dt_environment.SENSOR_POSITION = str(_setting(ext_id, "env_sensor_position", "") or "")
             dt_environment.start(self._data_file)
         # Store lights dimmer (indoor USD lamps + light grid, outdoor on/off, session layer) -> lighting power / lumen + power history

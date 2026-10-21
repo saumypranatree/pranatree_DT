@@ -54,7 +54,14 @@ export interface ZoneStat { zone: string; title: string; visits_per_hour: number
 export interface CheckoutStat {
   path: string; label: string; open: boolean; queue: number; avg_wait_s: number; served: number;
 }
-export interface AisleStat { name: string; fixtures: string[]; visits_per_hour: number; top_item: string; }
+export interface AisleStat {
+  name: string; fixtures: string[]; visits_per_hour: number; top_item: string;
+  /** Units sold of the aisle's items (simulated period). Optional: twins before 1.18.0 do not send it. */
+  sales_units?: number;
+  /** Rank score 0..1 = footfall weight x visits / best aisle's visits + sales weight x units / best aisle's units
+   *  (AISLE_RANK_WEIGHTS, store_sim.rank_aisles). Optional: older twins rank by visits only. */
+  score?: number;
+}
 export interface ProductStat { name: string; units: number; }
 
 /** Kit -> web, about once per second. */
@@ -66,7 +73,7 @@ export interface TwinState {
   };
   zones: ZoneStat[];
   checkouts: CheckoutStat[];
-  aisles: AisleStat[];             // ranked, most visited first
+  aisles: AisleStat[];             // ranked by score (footfall + sales), best first
   products: ProductStat[];         // best sellers, most units first
   fixtures: Record<string, FixtureLive>;   // keyed by prim path
   camera: { current: string | null; moving: boolean };
@@ -175,9 +182,13 @@ export type TwinCommand =
 
 export type TwinStatus = 'connecting' | 'connected' | 'busy' | 'offline' | 'error';
 
+/** Aisle ranking weights (same as store_sim.AISLE_RANK_WEIGHTS / setting aisle_rank_weights): the twin sends the
+ *  ranked list; the ?demo client ranks its aisles with these. */
+export const AISLE_RANK_WEIGHTS = { footfall: 0.5, sales: 0.5 };
+
 /** Alert thresholds (dashboard computes alerts from TwinState.fixtures / checkouts). */
 export const ALERTS = {
-  lowStockPercent: 30,                              // shelf / produce stock_percent below this
+  lowStockPercent: 30,                              // shelf / produce stock_percent below this (= store_env.LOW_STOCK_PERCENT, red frame in the twin)
   tempRangeC: {                                     // same ranges as the twin (store_env.TEMP_RANGE)
     wall_fridge: [2, 5], fridge: [2, 5], meat_fridge: [-2, 2], vending: [4, 8], bakery: [18, 24],
   } as Record<string, [number, number]>,

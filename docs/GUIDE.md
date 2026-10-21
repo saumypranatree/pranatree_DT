@@ -119,7 +119,7 @@ be unit tested without Isaac Sim's user interface: it imports no `omni` or `carb
 | `dt_heatmap.py` | The Isaac Sim side of the heatmap: runs the simulation each frame, draws the heat floor and customer discs **in the session layer** under `/DT_Heatmap` (default "usd" mode), shows the "Store Insights" window and owns the camera rig. | Settings `heatmap_autostart`, `stream_layout`, `stream_show_insights`. Constants: `PREWARM_S = 3600` (line 60), `SIM_SPEED = 1.0` (line 59), `HEAT_REDRAW_S = 10` (line 62). Logs `placeholder data: ...` when ready (line 270). | `_tick`, `_move_dots`, `_redraw_heat`, `glide_to_pose` (line 803), `_apply_pose` (line 854) |
 | `camera_rig.py` (pure, pxr) | Camera 1 / 2 / 3 poses, the 1.5 s glide (ease plus slerp), lens fitting, the "focus" pose that frames an object, and `data/cameras.json`. | Camera 1 = `/Root/Camera`, Camera 2 = fixed top-down matrix, Camera 3 = parking lot overview. Leaving a camera remembers the view in `cameras.json`. | `focus_pose` (line 178), `CameraRig.request`, `glide_to` (line 271), `update` (line 316) |
 | `store_env.py` (pure) | Simulated store air (temperature, humidity, CO2 from people plus drift), fixture temperature incidents, thresholds (`TEMP_RANGE`, `ENV_LIMITS`), 30-minute history. | No I/O. Clock-driven. | `EnvModel.values`, `trigger` (line 218), `sync_doors` (line 187), `steady_co2` (line 87) |
-| `dt_environment.py` | Runs `store_env` about once a second, adds incident offsets to the panels and the bridge, and draws 3D markers in the session layer under `/DT_Environment`: a red frame and beacon on out-of-range fixtures, and a sensor post with a green / amber / red light. | Settings `environment_enabled`, `env_markers`, `env_sensor_position`. Customer count comes from the heatmap. | `apply_live` (line 174), `alert_paths` (line 195), `trigger` (line 208) |
+| `dt_environment.py` | Runs `store_env` about once a second, adds incident offsets to the panels and the bridge, and draws 3D markers in the session layer under `/DT_Environment`: a red frame and beacon on out-of-range fixtures, a red frame (no beacon) on low-stock shelves / produce (`/DT_Environment/LowStock`, built once per fixture, then only shown / hidden), and a sensor post with a green / amber / red light. | Settings `environment_enabled`, `env_markers`, `low_stock_markers`, `env_sensor_position`. Customer count comes from the heatmap. | `apply_live` (line 174), `alert_paths` (line 195), `trigger` (line 208) |
 | `store_lights.py` (pure, pxr helpers) | Lamp model: splits USD lamps into indoor (18 in this stage, plus the light grid `/Root/SM_Light02`) and outdoor (8). Dimmer power and lumen, 30-minute power history, and session-layer intensity overrides. | Placeholders: 60 W and 1200 lm per lamp, 5 % standby (lines 31-33). | `split_lamps`, `apply_level` (line 290), `StoreLights.state` |
 | `dt_store_lights.py` | Kit side of the lights. Applies the dimmer or outdoor on/off in the session layer, remembers them in `data/store_lights.json` (saved about 1 s after the last change), and makes light fixtures' power follow the dimmer. | Setting `store_lights_enabled`. | `set_level` (line 208), `set_outdoor` (line 217), `apply_live` (line 227), `other_power_w` (line 243) |
 | `twin_bridge.py` | The link to the dashboard: builds `dtState` (about every 1 s, only while a viewer is connected), sends `dtSelection`, and checks and executes `dtCommand`. | Setting `bridge_enabled` ("auto" = on when streaming). Messages over 60 000 characters are sent in parts. | `build_state` (line 109), `validate_command` (line 199), `_execute` (line 586), `_focus` (line 704) |
@@ -167,7 +167,8 @@ filled.
    - heat fades with a 30-minute half-life (line 498);
    - a walking customer adds `dt` of heat to its cell (line 529), and a standing one (dwell, queue, paying) adds `2 × dt`;
    - on arrival, `_arrive` (line 580) counts a visit for the destination and its zone, draws a dwell time from
-     `DWELL_S` (for example aisle 10-45 s, bakery 40-120 s), and with 55 % probability "sells" 1-3 units of one item;
+     `DWELL_S` (for example aisle 10-45 s, bakery 40-120 s), and with 55 % probability "sells" 1-3 units of one item
+     (counted per item in `sales` and per destination in `sales_units`, used by the aisle ranking);
    - at the checkout, the wait from joining the queue to reaching the pay spot is added to `wait_sum`, and a
      "checkout" zone visit is counted (line 524-527). Paying takes 15-45 s, then `served += 1`;
    - when a leaving customer reaches the door, its time in store is added to `trip_sum` (line 532) and a new
@@ -189,7 +190,9 @@ filled.
 | **Avg. stop** (s) | `dwell_sum / dwell_count`: the mean of the **planned** dwell time drawn on each arrival at a destination (aisle, fridge, produce, bakery, vending). Queue and pay time are not included | `store_sim.py:585-588`, `twin_bridge.py:154` |
 | Visits total | sum of all zone visits, **including checkout visits** | `twin_bridge.py:153` |
 | **Visits per hour** (zone) | `zone_visits[zone] / (sim_time / 3600)`. `sim_time` includes the prewarm hour, so it is an average since start, not "the last hour" | `twin_bridge.py:156-157` |
-| Visits per hour (aisle) | `aisle.visits / (sim_time / 3600)`, same idea | `store_sim.py:615-616`, `twin_bridge.py:168` |
+| Visits per hour (aisle) | `aisle.visits / (sim_time / 3600)`, same idea | `ShopSim.visits_per_hour`, `twin_bridge.build_state` |
+| Units sold (aisle) | `aisle.sales_units`: units sold of the aisle's items since start (prewarm included) | `ShopSim._arrive` |
+| **Aisle rank** (#1 / #2 / #3, Zones page "Top aisles (footfall + sales)", Store Insights) | `score = 0.5 x visits / max visits + 0.5 x sales_units / max sales_units` over all shelf aisles (each part 0..1, divided by the best aisle's value; ties: more visits first). Weights: setting `aisle_rank_weights` | `store_sim.rank_aisles`, `ShopSim.aisle_scores` / `top_aisles`; `?demo`: `demoClient.ts rankAisles` |
 | Checkout queue | customers currently queued at that counter (0 when closed) | `twin_bridge.py:159-162` |
 | Checkout avg wait (s) | `wait_sum / served`: time from joining the queue to reaching the pay spot | `store_sim.py:134-135` |
 | Best-selling products | top 8 of the simulated `sales` counter (units) | `twin_bridge.py:170` |
@@ -285,6 +288,10 @@ pops up an alert with a sound, and "Reset" brings everything back in about 30 s.
 3. The same offsets reach every reader: the panels (`dt_info_panels._live_values` calls `env.apply_live`), the bridge
    (`dtState.fixtures[*].temperature_c`, `door_status`, `environment.*`), and the 3D markers
    (`dt_environment._build_alerts`: red frame plus beacon, and the sensor post light turns amber or red).
+   Low stock uses the same red frame, without a beacon: `dt_environment._update_low_stock` frames every shelf /
+   produce stand whose live `stock_percent` (the panels' value, drift included) is below
+   `store_env.LOW_STOCK_PERCENT = 30` (= `ALERTS.lowStockPercent`). Shelf 4B (22 % ± 3) is framed, 2B (41 %) and 5B
+   (35 %) are not.
 4. The dashboard computes alerts itself (`lib/alerts.ts` `computeAlerts`, line 35) with the thresholds in
    `types.ts ALERTS` (line 179). These are the same numbers as `store_env.TEMP_RANGE` / `ENV_LIMITS`:
    - fixture temperature outside its range (fridge 2-5 °C, meat −2 to 2 °C, vending 4-8 °C, bakery 18-24 °C):
@@ -352,7 +359,9 @@ An empty string in the toml counts as "not set", and the code default is used in
 | `sun_enabled` / `sun_intensity` / `sun_elevation_deg` / `sun_azimuth_deg` / `sun_angle_deg` | `true` / `3500` / `40` / `240` / `0.53` | Session-layer sun (distant light). Changeable live from the dashboard (`light` command) |
 | `environment_enabled` | `true` | Simulated store air and incidents |
 | `env_markers` | `true` | 3D alert frames, beacons and the sensor post |
+| `low_stock_markers` | `true` | Red frame around shelves / produce below 30 % stock (needs `environment_enabled`) |
 | `env_sensor_position` | `""` | Sensor post position "a,b" in cm; "" = aisle edge near the sales floor centre |
+| `aisle_rank_weights` | `[0.5, 0.5]` | Aisle ranking weights (footfall, sales) for the #1 / #2 / #3 badges, Store Insights and the dashboard |
 | `store_lights_enabled` | `true` | Store-lights dimmer, outdoor lights and power history |
 
 Not settings (constants in code, changed only by editing): number of customers (`store_sim.NUM_CUSTOMERS = 30`),
@@ -566,7 +575,7 @@ Found while writing this guide. None is a functional bug in the demo, but a clie
    observed live): a "Door open" warning is shown from the start, and Door4's temperature should pass 5 °C after
    roughly a minute, which raises a critical "Too warm" alert, a red frame in 3D and a toast with a sound.
 2. **Shelf 4B is always "low stock".** Its placeholder stock is 22 % with ±3 % drift (`dt_info_panels.py:785`), below
-   the 30 % threshold, so there is a permanent warning. Stock never falls with simulated sales: the shopper model's
+   the 30 % threshold, so there is a permanent warning (and, since 1.18, a permanent red frame around it in 3D). Stock never falls with simulated sales: the shopper model's
    "sales" and the shelves' stock % are independent.
 3. **Two checkout counts that do not agree.** The checkout info panel's "Transactions today" is
    `dt_data value + t/90` (`dt_info_panels.py:790-792`), while the simulation's `served` counter
@@ -677,7 +686,7 @@ With real sensors the same alert would be driven by measured temperatures.
 **7. Why is there an alert as soon as the demo starts?**
 Wall fridge Door4 is marked OPEN in the data (to match the 3D model, where the door is ajar), and the twin treats an
 open door as warming. It also shows a "Door open" warning from the start and, by the code, should go "Too warm" after
-about a minute. Shelf 4B is at 22 % stock, so it always shows "Low stock". See
+about a minute. Shelf 4B is at 22 % stock, so it always shows "Low stock" (and a red frame in 3D). See
 [inconsistencies 1-2](#9-inconsistencies-found-between-code-and-docs).
 
 **8. Which sensors would we install?**

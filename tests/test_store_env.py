@@ -193,5 +193,46 @@ class TestState(unittest.TestCase):
         self.assertEqual(len(m.history), se.HISTORY_LEN)
 
 
+class TestLowStock(unittest.TestCase):
+    """Low-stock red frames (dt_environment): which fixtures, and the create-once / show / hide plan."""
+
+    def test_threshold_matches_dashboard(self):
+        types_ts = os.path.join(os.path.dirname(__file__), "..", "dashboard", "src", "twin", "types.ts")
+        with open(types_ts, encoding="utf-8") as f:
+            text = f.read()
+        self.assertIn(f"lowStockPercent: {se.LOW_STOCK_PERCENT:g},", text)   # ALERTS.lowStockPercent = same number
+
+    def test_is_low_stock(self):
+        self.assertTrue(se.is_low_stock("shelf", 22.0))
+        self.assertTrue(se.is_low_stock("produce", 29.9))
+        self.assertFalse(se.is_low_stock("shelf", 30.0))          # "below" the threshold, like the dashboard
+        self.assertFalse(se.is_low_stock("shelf", 42.0))
+        self.assertFalse(se.is_low_stock("shelf", None))
+        self.assertFalse(se.is_low_stock("wall_fridge", 5.0))     # only shelves / produce
+
+    def test_low_stock_paths_use_live_values(self):
+        objects = {
+            "/Root/SM_Shelf_2B": {"type": "shelf", "stock_percent": 41},
+            "/Root/SM_Shelf_4B": {"type": "shelf", "stock_percent": 22},
+            "/Root/SM_Shelf_5B": {"type": "shelf", "stock_percent": 35},
+            "/Root/SM_WoodStand_01": {"type": "produce", "stock_percent": 74},
+            "/Root/SM_WallRefrigerator": {"type": "wall_fridge", "temperature_c": 3.4},
+        }
+        for drift in (-3.0, 0.0, 3.0):    # info panel drift is +-3 %: 4B (19..25 %) framed, 2B / 5B never
+            low = se.low_stock_paths(objects, lambda p, e: e["stock_percent"] + drift)
+            self.assertEqual(low, frozenset({"/Root/SM_Shelf_4B"}))
+        live = {"/Root/SM_Shelf_5B": 28.0}    # a live value below the threshold counts, not the file value
+        low = se.low_stock_paths(objects, lambda p, e: live.get(p, e["stock_percent"]))
+        self.assertEqual(low, frozenset({"/Root/SM_Shelf_4B", "/Root/SM_Shelf_5B"}))
+
+    def test_marker_changes_create_once_then_show_hide(self):
+        A, B = "/Root/SM_Shelf_4B", "/Root/SM_Shelf_5B"
+        self.assertEqual(se.marker_changes({}, {A}), ([A], [], []))                 # first time low: build
+        self.assertEqual(se.marker_changes({A: True}, {A}), ([], [], []))           # nothing to do
+        self.assertEqual(se.marker_changes({A: True}, set()), ([], [], [A]))        # restocked: hide
+        self.assertEqual(se.marker_changes({A: False}, set()), ([], [], []))
+        self.assertEqual(se.marker_changes({A: False}, {A, B}), ([B], [A], []))     # low again: show, B new
+
+
 if __name__ == "__main__":
     unittest.main()

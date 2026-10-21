@@ -35,6 +35,9 @@ BUY_PROBABILITY = 0.55
 ZONE_WEIGHTS = {"aisle": 0.45, "fridge": 0.20, "produce": 0.15, "bakery": 0.12, "vending": 0.05}
 HEAT_HALF_LIFE_S = 1800       # old activity fades out with this half-life (simulated seconds)
 SEED = 7
+# Aisle ranking (top aisles, #1/#2/#3 badges, Store Insights, dashboard): score = w_footfall * footfall_norm +
+# w_sales * sales_norm, each normalised 0..1 across the aisles (value / best aisle's value). Setting aisle_rank_weights.
+AISLE_RANK_WEIGHTS = (0.5, 0.5)   # (footfall = visits of the aisle, sales = units sold of the aisle's items)
 
 # checkout geometry: customers pay standing in the lane on the + side of the counter's short axis,
 # and queue behind each other along the long axis, away from the entrance (into the store)
@@ -89,6 +92,7 @@ class Destination:
         self.cells = []                     # walkable (i, j) cells where customers stand
         self.popularity = 1.0
         self.visits = 0
+        self.sales_units = 0                # units sold of this destination's items (aisle ranking)
         self.center = ((rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0)
 
 
@@ -386,6 +390,7 @@ class ShopSim:
         self.destinations = destinations
         for d in destinations:          # layouts can be reused: start from a clean state
             d.visits = 0
+            d.sales_units = 0
         for co in checkouts:
             co.queue, co.served, co.wait_sum = [], 0, 0.0
         self.checkouts = [c for c in checkouts if c.usable]
@@ -588,7 +593,9 @@ class ShopSim:
         self.dwell_count += 1
         if d.items and self.rng.random() < BUY_PROBABILITY:
             item = self.rng.choices(d.items, weights=[self.item_weight[i] for i in d.items])[0]
-            self.sales[item] += self.rng.randint(1, 3)
+            units = self.rng.randint(1, 3)
+            self.sales[item] += units
+            d.sales_units += units
 
     def prewarm(self, seconds, dt=1.0):
         for _ in range(int(seconds / dt)):
@@ -608,8 +615,13 @@ class ShopSim:
         ref = np.percentile(vals[vals > 0], 97) if np.any(vals > 0) else 1.0
         return np.clip(h / max(ref, 1e-9), 0.0, 1.0)
 
-    def top_aisles(self, n=None):
-        ranked = sorted((d for d in self.destinations if d.zone == "aisle"), key=lambda d: d.visits, reverse=True)
+    def aisle_scores(self, weights=None):
+        """Aisle ranking with both components: list of AisleScore, best first (see rank_aisles)."""
+        return rank_aisles([d for d in self.destinations if d.zone == "aisle"], weights)
+
+    def top_aisles(self, n=None, weights=None):
+        """Aisles best first by the footfall + sales score (AISLE_RANK_WEIGHTS)."""
+        ranked = [s.dest for s in self.aisle_scores(weights)]
         return ranked if n is None else ranked[:n]
 
     def visits_per_hour(self, dest):
@@ -620,6 +632,47 @@ class ShopSim:
 
     def avg_trip_s(self):
         return self.trip_sum / self.trip_count if self.trip_count else 0.0
+
+
+# ------------------------------------------------------------------ aisle ranking (footfall + sales)
+class AisleScore:
+    """One ranked aisle: its destination, raw visits / units sold, both 0..1 components and the score."""
+    __slots__ = ("dest", "visits", "sales_units", "footfall_norm", "sales_norm", "score")
+
+    def __init__(self, dest, visits, sales_units, footfall_norm, sales_norm, score):
+        self.dest, self.visits, self.sales_units = dest, visits, sales_units
+        self.footfall_norm, self.sales_norm, self.score = footfall_norm, sales_norm, score
+
+
+def parse_rank_weights(value, default=(0.5, 0.5)):
+    """Setting aisle_rank_weights ([footfall, sales] list or "0.5,0.5" text) -> (w_footfall, w_sales).
+    Anything else (missing, wrong length, negative, both 0) -> default."""
+    try:
+        if isinstance(value, str):
+            value = value.split(",")
+        wf, ws = (float(v) for v in value)
+    except (TypeError, ValueError):
+        return tuple(default)
+    if not (math.isfinite(wf) and math.isfinite(ws)) or wf < 0 or ws < 0 or wf + ws <= 0:
+        return tuple(default)
+    return wf, ws
+
+
+def rank_aisles(aisles, weights=None):
+    """score = w_footfall * visits / max visits + w_sales * sales_units / max sales_units (0 when nobody visited /
+    bought anything); best first, ties -> more visits, then more units, then the given order. weights defaults to
+    AISLE_RANK_WEIGHTS; negative weights count as 0."""
+    wf, ws = (max(0.0, float(w)) for w in (weights or AISLE_RANK_WEIGHTS))
+    aisles = list(aisles)
+    max_v = max((a.visits for a in aisles), default=0)
+    max_s = max((a.sales_units for a in aisles), default=0)
+    out = []
+    for a in aisles:
+        fn = a.visits / max_v if max_v > 0 else 0.0
+        sn = a.sales_units / max_s if max_s > 0 else 0.0
+        out.append(AisleScore(a, a.visits, a.sales_units, fn, sn, wf * fn + ws * sn))
+    out.sort(key=lambda s: (-round(s.score, 9), -s.visits, -s.sales_units))   # stable: given order on ties
+    return out
 
 
 # ------------------------------------------------------------------ smooth heat image
