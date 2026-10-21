@@ -64,7 +64,11 @@ exts."hover.extension.python".stream_render_profile = "fast"
 # and hide extra prims (comma-separated paths, e.g. "/Root/SM_Light02").
 exts."hover.extension.python".hide_ceiling_glass = true
 exts."hover.extension.python".sky_light_intensity = 1000.0
-exts."hover.extension.python".hide_prims = ""
+# Default "/Root/DomeLight": the store has two dome lights (/Root/SkyLight + /Root/DomeLight) and RTX real-time
+# uses only one, picking a different one per launch -> the store brightness changed between starts (found by the
+# video capture: mean luma 198 vs 157 with identical settings). Hiding DomeLight keeps SkyLight (see
+# sky_light_intensity) as the only sky, every start. Set "" to leave both.
+exts."hover.extension.python".hide_prims = "/Root/DomeLight"
 # Look dev (docs/LOOK_DEV.md, session layer only, no render cost):
 # Background around the store. "black" = the dome lights (/Root/SkyLight, /Root/DomeLight - untextured, so they show
 # as a flat white backdrop) keep lighting the store exactly as before but are not seen by the camera (Kit light
