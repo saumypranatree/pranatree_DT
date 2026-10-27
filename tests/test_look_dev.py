@@ -195,6 +195,95 @@ class LookDevTest(unittest.TestCase):
         for off in ("", None, "a,b,c", "0.1,0.2", "nan,1,1"):
             self.assertIsNone(scene_look.shelf_color(off))
 
+    # -------------------------------------------------------------- shelf finish (metallic / roughness)
+    def _texture_finish(self, shaders):
+        """Like MI_Shelf01_Inst: metallic and roughness fed by UsdUVTexture .r outputs (root layer)."""
+        for p in shaders:
+            mat = p.rsplit("/", 1)[0]
+            for name in ("metallic", "roughness"):
+                tex = UsdShade.Shader.Define(self.stage, f"{mat}/{name}Texture")
+                tex.CreateIdAttr("UsdUVTexture")
+                r = tex.CreateOutput("r", Sdf.ValueTypeNames.Float)
+                inp = UsdShade.Shader(self.stage.GetPrimAtPath(p)).CreateInput(name, Sdf.ValueTypeNames.Float)
+                inp.ConnectToSource(r)
+        self.root_before = self.stage.GetRootLayer().ExportToString()
+
+    def _finish(self, path, name):
+        return UsdShade.Shader(self.stage.GetPrimAtPath(path)).GetInput(name)
+
+    def test_shelf_finish_session_layer_and_clear(self):
+        shaders = scene_look.shelf_surface_shaders(self.stage)
+        self._texture_finish(shaders)
+        done, names = scene_look.set_shelf_finish(self.stage, shaders, metallic=0.4, roughness=0.45)
+        self.assertEqual(done, shaders)
+        self.assertEqual(names, ["inputs:metallic", "inputs:roughness"])
+        layer = self.stage.GetSessionLayer()
+        for p in shaders:
+            for name, v in (("metallic", 0.4), ("roughness", 0.45)):
+                inp = self._finish(p, name)
+                self.assertFalse(inp.HasConnectedSource())                           # texture no longer feeds it
+                self.assertAlmostEqual(inp.Get(), v, places=6)
+                self.assertIsNotNone(layer.GetAttributeAtPath(f"{p}.inputs:{name}"))
+            self.assertTrue(shader_input(self.stage, p).HasConnectedSource())       # colour untouched
+        fridge = "/Root/SM_Refrigerator_01/LOD0/UnrealMaterial/SurfaceShader"
+        self.assertFalse(self._finish(fridge, "metallic"))                           # fridge / product not touched
+        self.assertIsNone(layer.GetPrimAtPath(fridge))
+        self.assertRootUntouched()
+        scene_look.clear_properties(self.stage, done, names)
+        for p in shaders:
+            self.assertTrue(self._finish(p, "metallic").HasConnectedSource())        # textures back
+            self.assertTrue(self._finish(p, "roughness").HasConnectedSource())
+        self.assertEqual(len(layer.rootPrims), 0)
+        self.assertRootUntouched()
+
+    def test_shelf_finish_only_what_is_set(self):
+        shaders = scene_look.shelf_surface_shaders(self.stage)
+        self._texture_finish(shaders)
+        self.assertEqual(scene_look.set_shelf_finish(self.stage, shaders), ([], []))   # both "" -> nothing at all
+        self.assertEqual(len(self.stage.GetSessionLayer().rootPrims), 0)
+        done, names = scene_look.set_shelf_finish(self.stage, shaders, roughness=0.5)
+        self.assertEqual(names, ["inputs:roughness"])
+        for p in shaders:
+            self.assertTrue(self._finish(p, "metallic").HasConnectedSource())        # metallic map kept
+            self.assertFalse(self._finish(p, "roughness").HasConnectedSource())
+        self.assertRootUntouched()
+
+    def test_shelf_scalar_setting(self):
+        self.assertEqual(scene_look.shelf_scalar("0.4"), 0.4)
+        self.assertEqual(scene_look.shelf_scalar(0.45), 0.45)
+        self.assertEqual(scene_look.shelf_scalar(" 0 "), 0.0)                        # 0 is a value, not "off"
+        self.assertEqual(scene_look.shelf_scalar("1.7"), 1.0)
+        self.assertEqual(scene_look.shelf_scalar(-2), 0.0)
+        for off in ("", "  ", None, "abc", float("nan"), True):
+            self.assertIsNone(scene_look.shelf_scalar(off))
+
+    def test_session_snapshot_restore(self):
+        """Capture: a shot's shelf look is undone to the twin's own session state (its colour stays)."""
+        shaders = scene_look.shelf_surface_shaders(self.stage)
+        self._texture_finish(shaders)
+        twin_rgb = scene_look.shelf_color("0.72")
+        scene_look.set_shelf_color(self.stage, shaders, twin_rgb)                   # what the twin applied at start
+        props = [scene_look.SHELF_COLOR_PROP] + list(scene_look.SHELF_FINISH_PROPS)
+        before = self.stage.GetSessionLayer().ExportToString()
+        snap = scene_look.session_snapshot(self.stage, shaders, props)
+        self.assertIsNone(snap[(shaders[0], "inputs:metallic")])
+        self.assertEqual(snap[(shaders[0], "inputs:diffuseColor")]["connections"], [])
+        scene_look.set_shelf_color(self.stage, shaders, scene_look.shelf_color("0.22,0.24,0.26"))
+        scene_look.set_shelf_finish(self.stage, shaders, 0.3, 0.45)
+        scene_look.session_restore(self.stage, snap)
+        self.assertEqual(self.stage.GetSessionLayer().ExportToString(), before)
+        for p in shaders:
+            self.assertTrue(Gf.IsClose(shader_input(self.stage, p).Get(), Gf.Vec3f(*twin_rgb), 1e-6))
+            self.assertTrue(self._finish(p, "metallic").HasConnectedSource())
+        self.assertRootUntouched()
+        # and from an empty session layer back to empty
+        scene_look.clear_properties(self.stage, shaders, props)
+        snap = scene_look.session_snapshot(self.stage, shaders, props)
+        scene_look.set_shelf_finish(self.stage, shaders, 0.4, 0.4)
+        scene_look.session_restore(self.stage, snap)
+        self.assertEqual(len(self.stage.GetSessionLayer().rootPrims), 0)
+        self.assertRootUntouched()
+
 
 class RenderProfilesTest(unittest.TestCase):
     # carb paths verified in Kit 107.3 (omni.usd.schema.render_settings.rtx generatedSchema.usda "deprecated carb

@@ -85,6 +85,11 @@ exts."hover.extension.python".lamp_color_temperature = 4500.0
 # "r,g,b" (or one value for grey) in display / sRGB values 0..1 like a colour picker; products keep their colours.
 # 0.72 = neutral light grey, about as bright as the original (mint-tinted, green-striped) texture. "" = off.
 exts."hover.extension.python".shelf_color = "0.72,0.72,0.72"
+# Shelf finish 0..1 on the same materials: constant metallic / roughness instead of their texture maps (the
+# MI_Shelf01_Inst maps are about metallic 0, roughness 0.35). "" = unchanged (maps keep feeding the input).
+# Comparison renders + suggested values: digital_twin_video/previews/lookdev/README.md.
+exts."hover.extension.python".shelf_metallic = ""
+exts."hover.extension.python".shelf_roughness = ""
 # Sun (session layer /DT_SceneLook/Sun, a UsdLux DistantLight; the export has none): afternoon daylight from the
 # west-south-west. It lights the facades / car park (building shadow on the ground) and falls through the skylight
 # over the shelf block (its glass is hidden, see hide_ceiling_glass): diagonal shelf shadows on the aisle floor.

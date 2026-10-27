@@ -13,6 +13,7 @@ Settings live in `exts/hover.extension.python/config/extension.toml`; override a
 | `sky_background` | `"black"` | The dome lights stay lights but the camera does not see them: black backdrop around the store. `"sky"` = as authored (flat white). | none |
 | `lamp_color_temperature` | `4500` | Colour temperature (K) on the 10 plain-white indoor lamps. `0` = off. | none |
 | `shelf_color` | `"0.72,0.72,0.72"` | Constant neutral grey on the shelf bodies (sRGB 0..1, like a colour picker). `""` = off. | none (one texture less) |
+| `shelf_metallic` / `shelf_roughness` | `""` / `""` | Constant metallic / roughness (0..1) on the same shelf bodies instead of their texture maps. `""` = unchanged. | none |
 | `stream_render_profile` | `"fast"` | `"fast"` (stream, laptop) / `"showcase"` (full quality) / `"default"` (app settings). | see below |
 
 Existing look settings (unchanged): `hide_ceiling_glass`, `sky_light_intensity` (1000), `sun_*` (3500, 40 deg,
@@ -74,6 +75,15 @@ about 0.51), so exposure and the balance against the heatmap do not change, but 
 green strip. A lighter value such as 0.78 can read as off-white under the 16 000-50 000 intensity lamps above the
 aisles, and a darker one stops looking "light grey". The saturated product packaging stands out better against a
 neutral body.
+
+**Finish (`shelf_metallic`, `shelf_roughness`, twin 1.18+).** Offline inspection (legacy stage, read-only) of all 14
+shaders: `inputs:metallic` is connected to `metallicTexture.outputs:r` (`MI_Shelf01_Inst_Metallic.png`, mean 0.03,
+median 0) and `inputs:roughness` to `roughnessTexture.outputs:r` (`MI_Shelf01_Inst_Roughness.png`, 5 / 50 / 95 %
+= 0.29 / 0.35 / 0.39); `specular` is a constant 0.498, `normal` comes from a normal map. A constant therefore needs
+the same treatment as `diffuseColor`: an explicit empty connection list plus the value, in the session layer
+(`scene_look.set_shelf_finish`, removed on shutdown with `clear_properties`). Each input is only touched when its
+setting is not `""`, so the default look is unchanged. The normal map stays. Comparison renders of four candidate
+finishes with the setting values to use: `digital_twin_video/previews/lookdev/README.md`.
 
 ## 3. Lighting
 

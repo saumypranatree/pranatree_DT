@@ -120,6 +120,9 @@ class Extension(omni.ext.IExt):
         self._sky_background = scene_look.sky_background(_setting(ext_id, "sky_background", "black"))
         self._lamp_kelvin = scene_look.lamp_temperature(_setting(ext_id, "lamp_color_temperature", 0))
         self._shelf_rgb = scene_look.shelf_color(_setting(ext_id, "shelf_color", ""))
+        # Shelf finish (constant metallic / roughness instead of the texture maps); "" = unchanged
+        self._shelf_metallic = scene_look.shelf_scalar(_setting(ext_id, "shelf_metallic", ""))
+        self._shelf_roughness = scene_look.shelf_scalar(_setting(ext_id, "shelf_roughness", ""))
         self._look_touched = []
         self._look_props = []        # [(paths, property names)] removed again on shutdown (scene_look.clear_properties)
         self._saved_bg_color = None  # /rtx/background/source/color before we set it black
@@ -388,6 +391,15 @@ class Extension(omni.ext.IExt):
                               f"on {len(shaders)} shelf materials (session layer)")
         except Exception as exc:
             carb.log_error(f"[{EXTENSION_TITLE}] shelf colour: {exc}")
+        try:
+            if self._shelf_metallic is not None or self._shelf_roughness is not None:
+                shaders, names = scene_look.set_shelf_finish(stage, scene_look.shelf_surface_shaders(stage),
+                                                             self._shelf_metallic, self._shelf_roughness)
+                self._look_props.append((shaders, names))
+                carb.log_warn(f"[{EXTENSION_TITLE}] shelf finish metallic {self._shelf_metallic} roughness "
+                              f"{self._shelf_roughness} on {len(shaders)} shelf materials (session layer)")
+        except Exception as exc:
+            carb.log_error(f"[{EXTENSION_TITLE}] shelf finish: {exc}")
 
     # ---------------------------------------------------------------- window
     def _menu_callback(self):
