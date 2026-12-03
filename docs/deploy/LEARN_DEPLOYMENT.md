@@ -472,8 +472,7 @@ the caches are kept in `/opt/twin/cache`. `Ctrl+C` stops *watching*; the contain
    docker exec twin-isaac ls /twin /twin/exts      # your bundle, as the container sees it
    docker exec twin-isaac nvidia-smi               # the GPU from inside the container
    docker stats --no-stream                        # CPU / memory of both containers
-   ls /opt/twin/cache                              # caches that survive restarts
-   ```
+c   ```
 
 ### Step 10 (optional) - option 2: build your own image
 

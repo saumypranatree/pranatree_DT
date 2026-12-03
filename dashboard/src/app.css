@@ -210,6 +210,29 @@ code { font-family: ui-monospace, Menlo, monospace; color: var(--accent); }
   font-family: var(--font-head); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: 0.1em;
   color: var(--text-2); background: rgba(0, 0, 0, 0.55); padding: 3px 8px; border-radius: 4px;
 }
+/* Tall twin (button over the video): the twin fills the full height of the right side on the split pages. The <video>
+   stays a real 16:9 box, at least as big as the frame and centred; the frame clips the overflow (cover without
+   object-fit, so the stream client's mouse mapping stays correct). */
+.twin-size-btn {
+  position: absolute; right: 10px; top: 10px; z-index: 6; cursor: pointer;
+  font-family: var(--font-head); font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: 0.1em;
+  color: var(--text); background: rgba(0, 0, 0, 0.62); border: 1px solid rgba(255, 255, 255, 0.18); padding: 3px 9px; border-radius: 4px;
+}
+.twin-size-btn:hover { background: var(--accent); color: var(--text-on-accent); }
+@media (min-width: 901px) {
+  .workspace.twin-tall:not(.page-overview) .twin-stage { flex: 1 1 auto; min-height: 0; }
+  .workspace.twin-tall:not(.page-overview) .twin-box { height: 100%; }
+  .workspace.twin-tall:not(.page-overview) .twin-frame { height: 100%; aspect-ratio: auto; container-type: size; }
+  .workspace.twin-tall:not(.page-overview) .twin-video {
+    /* centred with negative margins (no transform: the stream client may set its own) */
+    --vw: max(100cqw, 100cqh * 16 / 9);
+    inset: auto; left: 50%; top: 50%; margin-left: calc(var(--vw) / -2); margin-top: calc(var(--vw) * -9 / 32);
+    width: var(--vw); height: calc(var(--vw) * 9 / 16); aspect-ratio: auto; object-fit: fill; transform: none;
+  }
+  .workspace.twin-tall:not(.page-overview) .twin-side { top: 40px; right: 10px; left: auto; width: min(320px, 45%); max-height: calc(100% - 140px); overflow-y: auto; scrollbar-width: thin; }
+  .workspace.twin-tall:not(.page-overview) .twin-hint { display: none; }
+}
+@media (max-width: 900px) { .twin-size-btn { display: none; } }
 .twin-corner-mark { width: 8px; height: 8px; background: var(--accent); }
 
 /* toolbar over the bottom of the video */
@@ -233,6 +256,9 @@ code { font-family: ui-monospace, Menlo, monospace; color: var(--accent); }
 .tb-dot { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--text-muted); }
 .tb-toggle.on { color: var(--text); }
 .tb-toggle.on .tb-dot { background: var(--accent); border-color: var(--accent); box-shadow: 0 0 6px var(--accent); }
+.tb-day { gap: 6px; }
+.tb-day-time { font-family: var(--font-head); font-size: 0.95rem; color: var(--accent); min-width: 5.2em; text-align: center; }
+.tb-day-slider { width: 150px; accent-color: var(--accent); }
 .tb-note { font-size: var(--fs-xs); color: var(--accent); padding: 0 4px; }
 .tb-glow-val { font-family: var(--font-head); font-size: 0.9rem; }
 .tb-popover {
@@ -885,3 +911,88 @@ body:has(.tb-popover, .alerts-pop) .toasts { visibility: hidden; }
 .alts > summary:hover { color: var(--text); border-color: var(--accent); }
 .alts[open] > summary { margin-bottom: 10px; }
 .sensor-area + .sensor-area { margin-top: 18px; }
+
+/* ------------------------------------------------------------------ Overview > Cameras (#/overview/cameras) */
+.nav-sub { padding-top: 6px; padding-bottom: 6px; font-size: 0.92rem; margin-left: 14px; gap: 12px; }
+@media (max-width: 1500px) { .nav-sub { margin-left: 0; font-size: 0.66rem; } }
+@media (max-width: 760px) { .nav-sub { margin-left: 0; } }
+.cam-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.cam-toggle { border-color: var(--border-strong); }
+.cam-layout { display: grid; gap: var(--gap); grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); align-items: start; }
+@media (max-width: 1500px) { .cam-layout { grid-template-columns: minmax(0, 1fr); } }
+.cam-plan { margin: 0; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 8px; }
+.cam-plan svg { display: block; width: 100%; height: auto; max-height: 62vh; }
+.cam-caption { margin-top: 6px; font-size: var(--fs-xs); color: var(--text-muted); }
+.plan-bounds { fill: var(--surface-1); stroke: var(--border-strong); stroke-width: 0.15; }
+.plan-fix { fill: var(--surface-3); stroke: var(--border-strong); stroke-width: 0.08; }
+.plan-cone { fill: var(--accent); fill-opacity: 0.07; stroke: var(--accent); stroke-opacity: 0.28; stroke-width: 0.1; pointer-events: none; }
+.plan-cone.hi { fill-opacity: 0.22; stroke-opacity: 0.8; }
+.plan-cone.active { fill: var(--good); stroke: var(--good); fill-opacity: 0.28; stroke-opacity: 0.9; }
+.plan-hit { fill: transparent; }
+.plan-dot { fill: var(--text-2); stroke: var(--brand-black); stroke-width: 0.15; }
+.plan-dir { stroke: var(--text-2); stroke-width: 0.3; stroke-linecap: round; }
+.plan-label { fill: var(--text-2); font-size: 1.5px; font-weight: 700; paint-order: stroke; stroke: var(--surface-1); stroke-width: 0.35px; pointer-events: none; }
+.plan-cam.clickable { cursor: pointer; }
+.plan-cam.hi .plan-dot, .plan-cam.hi .plan-dir { fill: var(--accent); stroke: var(--accent); }
+.plan-cam.hi .plan-dot { stroke: var(--brand-black); }
+.plan-cam.active .plan-dot { fill: var(--good); }
+.plan-cam.active .plan-dir { stroke: var(--good); }
+.plan-cam.hi .plan-label, .plan-cam.active .plan-label { fill: var(--text); }
+.plan-cam:focus-visible .plan-hit { stroke: var(--accent); stroke-width: 0.2; }
+.cam-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.cam-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: 'name tag' 'meta tag'; gap: 0 10px; width: 100%;
+  text-align: left; background: var(--surface-2); border: 1px solid var(--border); border-left: 3px solid transparent;
+  border-radius: var(--radius-sm); padding: 7px 10px; color: var(--text); cursor: pointer; font: inherit;
+}
+.cam-row:hover:not(:disabled) { background: var(--surface-3); }
+.cam-row:disabled { cursor: default; opacity: 0.85; }
+.cam-row.active { border-left-color: var(--good); background: var(--good-soft); }
+.cam-row .cam-name { grid-area: name; font-weight: 600; }
+.cam-row .cam-meta { grid-area: meta; font-size: var(--fs-xs); color: var(--text-muted); }
+.cam-row .status-tag { grid-area: tag; align-self: center; }
+.cta-btn:disabled { opacity: 0.45; cursor: default; }
+.cta-btn:disabled:hover { border-color: var(--border-strong); color: var(--text); }
+
+/* empty-shelf gap detection: column cell + pinned strip under the shelves table */
+.gap-cell { white-space: nowrap; font-size: var(--fs-sm); }
+.gap-strip { margin-top: 10px; padding: 8px 10px; border: 1px solid var(--warn); border-radius: var(--radius-sm); background: var(--warn-soft); }
+.gap-strip-empty { border-color: var(--border); background: var(--surface-2); color: var(--text-muted); font-size: var(--fs-sm); }
+.gap-strip-head { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: var(--fs-sm); margin-bottom: 6px; }
+.gap-strip-title { font-family: var(--font-head); font-weight: 600; text-transform: uppercase; letter-spacing: 0.07em; color: var(--warn); }
+.gap-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 5px 6px; max-height: 120px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+.gap-chip { background: var(--surface-1); border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; font-size: var(--fs-xs); white-space: nowrap; }
+.gap-chip-crit { border-color: var(--crit); }
+
+/* empty space detection: 2D bounding boxes over the video (like a detector's output) */
+.gap-overlay { position: absolute; pointer-events: none; z-index: 2; }
+.gap-box { position: absolute; box-sizing: border-box; border: 2px solid var(--warn); background: rgba(255, 176, 32, 0.10); border-radius: 2px; }
+.gap-box-crit { border-color: var(--crit); background: rgba(217, 48, 37, 0.12); }
+.gap-box-tag {
+  position: absolute; left: -2px; top: 0; transform: translateY(-100%); white-space: nowrap;
+  font-size: 11px; line-height: 1; font-weight: 700; padding: 2px 5px; border-radius: 2px 2px 0 0;
+  background: var(--warn); color: #000;
+}
+.gap-box-crit .gap-box-tag { background: var(--crit); color: #fff; }
+.gap-moved {
+  position: absolute; left: 50%; top: 10px; transform: translateX(-50%); z-index: 3; pointer-events: none;
+  background: rgba(0, 0, 0, 0.72); border: 1px solid var(--warn); color: var(--warn); border-radius: 4px;
+  padding: 3px 9px; font-size: var(--fs-xs); white-space: nowrap;
+}
+
+/* people detection: person boxes over the video of a CCTV camera (like a detector's output) */
+.people-overlay { position: absolute; pointer-events: none; z-index: 2; overflow: hidden; }
+.person-box {
+  position: absolute; box-sizing: border-box; border: 2px solid #35d6c8; background: rgba(53, 214, 200, 0.08); border-radius: 2px;
+  transition: left 0.1s linear, top 0.1s linear, width 0.1s linear, height 0.1s linear;
+}
+.person-box-occ { border-style: dashed; border-color: #8fe6ff; }
+.person-box-tag {
+  position: absolute; left: -2px; top: 0; transform: translateY(-100%); white-space: nowrap;
+  font-size: 11px; line-height: 1; font-weight: 700; padding: 2px 5px; border-radius: 2px 2px 0 0; background: #35d6c8; color: #00231f;
+}
+.person-box-occ .person-box-tag { background: #8fe6ff; }
+.people-cam {
+  position: absolute; left: 8px; top: 34px; font-size: var(--fs-xs); color: #35d6c8; background: rgba(0, 0, 0, 0.6);
+  border: 1px solid rgba(53, 214, 200, 0.5); border-radius: 4px; padding: 2px 8px;
+}

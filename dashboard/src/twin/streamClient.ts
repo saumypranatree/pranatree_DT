@@ -1,7 +1,7 @@
 /**
  * Stream client: live video of the Isaac Sim twin (WebRTC, @nvidia/ov-web-rtc 6.x) + the dashboard messages
  * over the same connection (custom messages of Kit's livestream, see docs/DASHBOARD_CONTRACT.md):
- *   Kit -> web  dtState (TwinState, ~1/s), dtSelection (TwinSelection)
+ *   Kit -> web  dtState (TwinState, ~1/s), dtSelection (TwinSelection), dtDetections (person boxes of the CCTV view, ~10/s)
  *   web -> Kit  dtCommand (TwinCommand)
  * Kit side: exts/hover.extension.python/hover_extension_python_python/twin_bridge.py.
  *
@@ -29,7 +29,7 @@ import {
   type StreamProps,
 } from '@nvidia/ov-web-rtc';
 import type { TwinClient, Unsubscribe } from './TwinClient';
-import type { TwinCommand, TwinSelection, TwinState, TwinStatus } from './types';
+import type { DetectionsMsg, TwinCommand, TwinSelection, TwinState, TwinStatus } from './types';
 
 export interface StreamClientOptions {
   /** Signaling server host; default: ?server=<ip> URL parameter, else window.location.hostname. */
@@ -53,6 +53,7 @@ export interface StreamClientOptions {
 }
 
 const EV_STATE = 'dtState';
+const EV_DETECTIONS = 'dtDetections';
 const EV_SELECTION = 'dtSelection';
 const EV_COMMAND = 'dtCommand';
 const VIDEO_ID = 'twin-stream-video';
@@ -146,6 +147,7 @@ class StreamClient implements TwinClient {
   private stateEv = new Emitter<[TwinState]>();
   private selectionEv = new Emitter<[TwinSelection]>();
   private statusEv = new Emitter<[TwinStatus, string | undefined]>();
+  private detectionsEv = new Emitter<[DetectionsMsg]>();
   private lastState: TwinState | null = null;
   private lastSelection: TwinSelection | null = null;
   private lastDetail: string | undefined;
@@ -175,6 +177,10 @@ class StreamClient implements TwinClient {
   onSelection(cb: (selection: TwinSelection) => void): Unsubscribe {
     if (this.lastSelection) cb(this.lastSelection);
     return this.selectionEv.on(cb);
+  }
+
+  onDetections(cb: (msg: DetectionsMsg) => void): Unsubscribe {
+    return this.detectionsEv.on(cb);       // not replayed: a stale box list must never be shown to a new subscriber
   }
 
   onStatus(cb: (status: TwinStatus, detail?: string) => void): Unsubscribe {
@@ -343,6 +349,8 @@ class StreamClient implements TwinClient {
       this.lastState = payload as TwinState;
       this.armNoStateWarning();
       this.stateEv.emit(this.lastState);
+    } else if (msg.event_type === EV_DETECTIONS) {
+      this.detectionsEv.emit(payload as DetectionsMsg);
     } else if (msg.event_type === EV_SELECTION) {
       this.lastSelection = payload as TwinSelection;
       this.selectionEv.emit(this.lastSelection);

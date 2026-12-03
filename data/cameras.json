@@ -1,32 +1,4 @@
 {
   "_readme": "Camera views remembered by the hover.extension.python Store Insights window (stage units = cm). Delete an entry (or press 'Reset cameras') to go back to the default view.",
-  "cameras": {
-    "Camera 1": {
-      "matrix": [
-        0.5643788000680374,
-        0.8255159417199418,
-        5.551115123125783e-17,
-        0.0,
-        -0.46931682929363605,
-        0.32085687941606933,
-        0.8226740403544712,
-        0.0,
-        0.6791305351517707,
-        -0.4642997877423807,
-        0.5685133448977693,
-        0.0,
-        4078.9587410987774,
-        -2774.2764832112925,
-        3293.796004712633,
-        1.0
-      ],
-      "focal_length": 18.14756202697754,
-      "horizontal_aperture": 20.954999923706055,
-      "center_of_interest": [
-        -1279.0045646569365,
-        888.7913613789942,
-        -1191.4590134761188
-      ]
-    }
-  }
+  "cameras": {}
 }

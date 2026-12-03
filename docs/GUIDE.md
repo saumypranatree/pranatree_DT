@@ -114,9 +114,9 @@ be unit tested without Isaac Sim's user interface: it imports no `omni` or `carb
 |---|---|---|---|
 | `extension.py` | Entry point. On load it opens the stage, applies the store look, and starts the panels, heatmap, environment, lights and bridge. On unload it stops them all and removes every session-layer change. | Reads all settings (`_setting`, line 56). Opens the stage only while Isaac Sim is still starting (line 93). Streaming mode hides all editor panels (`_apply_stream_layout`, line 229). | `on_startup`, `on_shutdown`, `_apply_scene_look`, `_apply_look_dev` |
 | `dt_info_panels.py` | Hover or click a shelf, fridge, vending machine, checkout, bakery, produce stand or light, and an info panel appears over it. A click pins the panel ("(SELECTED)"). Drawn with `omni.ui.scene` in the viewport, not in USD. | Input: `dt_data.json` (reloaded when the file changes), mouse via `carb.input` polling plus a viewport pick query. Setting `panels_autostart`. | `_update_hover`, `_update_selection` (line 624), `_live_values` (line 775, the drifting numbers) |
-| `store_sim.py` (pure, numpy) | The shopper simulation: walkable grid (0.5 m cells), A* paths, 30 customers (carts / baskets), visits, dwell, checkout queues, sales, heat with a 30-minute half-life, and the heat image. | Input: fixture rectangles plus the building floor and walls. Output: `ShopSim` (customers, heat, counters). Tunables are constants at the top (lines 19-45). | `build_store`, `ShopSim.step` (line 496), `_arrive` (line 580), `heat_image` (line 689) |
+| `store_sim.py` (pure, numpy) | The shopper simulation: walkable grid (0.5 m cells), A* paths, 30 customers (carts / baskets), visits, dwell, checkout queues, sales, heat with a short 90-second half-life (live heat), and the heat image. | Input: fixture rectangles plus the building floor and walls. Output: `ShopSim` (customers, heat, counters). Tunables are constants at the top (lines 19-45). | `build_store`, `ShopSim.step` (line 507), `_arrive` (line 580), `heat_image` (line 748) |
 | `store_layout.py` (pxr only) | Reads where each fixture is (bounding boxes), the customer floor, the entrance and the zone weights from the stage plus `dt_data.json`, and builds the grid. | `dt_data.json` `heatmap` block. Raises `NoFixturesError` on the empty start-up stage. | `read_layout` (line 56) |
-| `dt_heatmap.py` | The Isaac Sim side of the heatmap: runs the simulation each frame, draws the heat floor and customer discs **in the session layer** under `/DT_Heatmap` (default "usd" mode), shows the "Store Insights" window and owns the camera rig. | Settings `heatmap_autostart`, `stream_layout`, `stream_show_insights`. Constants: `PREWARM_S = 3600` (line 60), `SIM_SPEED = 1.0` (line 59), `HEAT_REDRAW_S = 10` (line 62). Logs `placeholder data: ...` when ready (line 270). | `_tick`, `_move_dots`, `_redraw_heat`, `glide_to_pose` (line 803), `_apply_pose` (line 854) |
+| `dt_heatmap.py` | The Isaac Sim side of the heatmap: runs the simulation each frame, draws the heat floor and customer discs **in the session layer** under `/DT_Heatmap` (default "usd" mode), shows the "Store Insights" window and owns the camera rig. | Settings `heatmap_autostart`, `stream_layout`, `stream_show_insights`. Constants: `PREWARM_S = 3600` (line 62), `SIM_SPEED = 1.0` (line 61), `HEAT_REDRAW_S = 2` (line 64). Logs `placeholder data: ...` when ready (line 270). | `_tick`, `_move_dots`, `_redraw_heat`, `glide_to_pose` (line 803), `_apply_pose` (line 854) |
 | `camera_rig.py` (pure, pxr) | Camera 1 / 2 / 3 poses, the 1.5 s glide (ease plus slerp), lens fitting, the "focus" pose that frames an object, and `data/cameras.json`. | Camera 1 = `/Root/Camera`, Camera 2 = fixed top-down matrix, Camera 3 = parking lot overview. Leaving a camera remembers the view in `cameras.json`. | `focus_pose` (line 178), `CameraRig.request`, `glide_to` (line 271), `update` (line 316) |
 | `store_env.py` (pure) | Simulated store air (temperature, humidity, CO2 from people plus drift), fixture temperature incidents, thresholds (`TEMP_RANGE`, `ENV_LIMITS`), 30-minute history. | No I/O. Clock-driven. | `EnvModel.values`, `trigger` (line 218), `sync_doors` (line 187), `steady_co2` (line 87) |
 | `dt_environment.py` | Runs `store_env` about once a second, adds incident offsets to the panels and the bridge, and draws 3D markers in the session layer under `/DT_Environment`: a red frame and beacon on out-of-range fixtures, a red frame (no beacon) on low-stock shelves / produce (`/DT_Environment/LowStock`, built once per fixture, then only shown / hidden), and a sensor post with a green / amber / red light. | Settings `environment_enabled`, `env_markers`, `low_stock_markers`, `env_sensor_position`. Customer count comes from the heatmap. | `apply_live` (line 174), `alert_paths` (line 195), `trigger` (line 208) |
@@ -163,8 +163,8 @@ filled.
    done, the log line `placeholder data: 3600s of shopping simulated` appears (`dt_heatmap.py:270`). The start
    scripts and the AWS ready check both wait for this line.
 4. **Each frame.** `ShopSim.step(dt)` with `dt` = real seconds (capped at 0.25 s) × `SIM_SPEED = 1.0`, so after the
-   prewarm the simulation runs in real time. In `step` (line 496):
-   - heat fades with a 30-minute half-life (line 498);
+   prewarm the simulation runs in real time. In `step` (line 507):
+   - heat fades with a 90-second half-life, `HEAT_HALF_LIFE_S` (about 25 % left after 3 min, 6 % after 6 min);
    - a walking customer adds `dt` of heat to its cell (line 529), and a standing one (dwell, queue, paying) adds `2 × dt`;
    - on arrival, `_arrive` (line 580) counts a visit for the destination and its zone, draws a dwell time from
      `DWELL_S` (for example aisle 10-45 s, bakery 40-120 s), and with 55 % probability "sells" 1-3 units of one item
@@ -173,8 +173,8 @@ filled.
      "checkout" zone visit is counted (line 524-527). Paying takes 15-45 s, then `served += 1`;
    - when a leaving customer reaches the door, its time in store is added to `trip_sum` (line 532) and a new
      customer replaces it.
-5. **Heat on the floor.** Every `HEAT_REDRAW_S = 10` s, `store_sim.heat_image` turns the grid into a smooth RGBA image
-   (blue, cyan, green, yellow, red; quiet floor fades out) and uploads it to one in-memory texture
+5. **Heat on the floor.** Every `HEAT_REDRAW_S = 2` s, `store_sim.heat_image` turns the grid into a smooth RGBA image
+   (blue, cyan, green, yellow, red; quiet floor fades out; the colour scale is smoothed between redraws so it does not pump) and uploads it to one in-memory texture
    (`dynamic://dt_heatmap`) on one quad in the session layer. Customer discs are moved every frame inside one
    `Sdf.ChangeBlock`.
 6. **To the dashboard.** About once a second, `twin_bridge.build_state` (line 109) turns the simulation into
@@ -673,7 +673,7 @@ Avg stop = mean dwell time drawn on each arrival at an aisle, fridge, produce, b
 paying excluded). Visits per hour = visits counted since start ÷ simulated hours since start (prewarm included).
 
 **5. What does the heatmap show?**
-Where simulated shoppers walked (weight 1) and stood (weight 2), fading with a 30-minute half-life, smoothed, and
+Where simulated shoppers walked (weight 1) and stood (weight 2), fading with a 90-second half-life (so it shows roughly the last 3 minutes), smoothed, and
 coloured blue → red. Floor nobody uses stays clear. It lies on the floor inside the 3D scene, so walls and shelves
 hide it like a real object.
 

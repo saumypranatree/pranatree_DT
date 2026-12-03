@@ -47,8 +47,8 @@ from omni.kit.viewport.utility import get_active_viewport_window
 from omni.ui import scene as sc
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, Vt
 
-from . import camera_rig, perf_monitor, store_layout, store_sim
-from .paths import cameras_file, default_data_file
+from . import camera_rig, dt_clock, dt_man, live_glow, perf_monitor, store_day, store_layout, store_sim
+from .paths import cameras_file, character_asset, default_data_file, walking_man_asset
 from .store_sim import heat_color
 
 # ------------------------------------------------------------------ settings
@@ -61,8 +61,18 @@ CUSTOMER_GLOW = 0.0           # customers: no glow and a matte surface, so they 
 SIM_SPEED = 1.0               # simulated seconds per real second (1 = real time, customers walk at real pace)
 PREWARM_S = 3600              # simulate this many seconds at start so the heatmap is filled immediately
 PREWARM_CHUNK_S = 30          # ... spread over frames (this many simulated seconds per frame) - no UI freeze
-HEAT_REDRAW_S = 10.0          # heat texture refresh. Each upload blocks Kit ~150 ms (waits for the renderer,
-                              # independent of texture size), so keep it rare; heat changes slowly anyway
+HEAT_REDRAW_S = 4.0           # (was 2.0: hm.heat.upload measured 67-97 ms per redraw in logs/twin.log, ~every 2 s a visible stall)
+                              # heat texture refresh. With the short heat memory (store_sim.HEAT_HALF_LIFE_S) the floor
+                              # should visibly build and fade, which needs a refresh every few seconds, not 10. Old
+                              # measurement: ~150 ms per upload (waited for the renderer) at 2 s; probably far lower now
+                              # with set_raw_bytes_data (see _upload). NOT yet measured in Isaac Sim: watch the [perf]
+                              # hm.heat.upload timer for hitching; if it hitches use 3-5 s. No interpolation between redraws.
+HEAT_PX_PER_CELL = 2          # static heat image: 2 px per 0.5 m cell (was 4 -> 4x fewer pixels to upload; the 1 m blur hides it)
+HEAT_SKIP_DIFF = 2            # skip the upload when no pixel channel changed by more than this (0..255) since the last one
+LIVE_CHAIN_S = 0.1            # simulated CCTV chain + live drawing run this often (cameras report at 5 fps, so per-frame is wasted)
+START_CAMERA = "Camera 1"     # view taken once when the store is ready ("" = leave Kit's default camera). Without it the
+                              # default perspective camera sits wherever Kit put it (inside / outside the 40 m store)
+                              # and the stream looks blank until a camera button is pressed.
 HEAT_FLIP_V = False           # True if the heat image shows up mirrored north <-> south on the floor
 HEAT_TEXTURE = "dt_heatmap"   # in-scene mode: material texture "dynamic://dt_heatmap" (lives in memory)
 LABEL_REDRAW_S = 5.0          # how often the top-aisle labels are checked
@@ -73,11 +83,38 @@ LAYOUT_SCALE = 2.0            # same screen-space correction as dt_info_panels.p
 DOT_RADIUS_M = {"cart": 0.35, "basket": 0.24}   # customer dots, lying flat on the floor
 DOT_LIFT_M = 0.06             # dots just above the heatmap
 DOT_HEIGHT_M = 0.03           # in-scene dots: thickness of the disc
+WALKING_FIGURES = True        # EXPERIMENT (branch experiment/animated-shoppers): some shoppers are animated low-poly people (dt_man.py)
+                              # instead of discs. False = discs only. An exception disables only the figures (_fig_failed).
+# Animated people (shopper -> figure, see _update_figures): (character, shirt colour name or None, how many). "man" = the Sketchfab
+# walking man (its T-shirt is Material_004, trousers Material_006); the others are Quaternius 'Ultimate Modular Males' (CC0)
+# characters from lowpoly/characters (scripts/convert_character.py). Every other shopper stays a disc.
+FIGURE_PLAN = (("man", "red", 3), ("man", "blue", 2), ("man", "green", 3), ("man", "white", 2),
+               ("Casual", None, 6), ("Adventurer", None, 6), ("Suit", None, 6), ("Formal", None, 6), ("Worker", None, 6))   # 40 people
+SHIRT_COLORS = {"red": (0.8, 0.0, 0.0065), "blue": (0.02, 0.2, 0.85), "green": (0.05, 0.6, 0.1), "white": (0.9, 0.9, 0.9)}
+BLUE_SHIRT_TROUSERS = (0.05, 0.05, 0.06)    # the man's trousers are blue: a blue shirt gets dark trousers so it reads as a shirt
+SHOW_DISCS = False            # False: shoppers without an animated figure are NOT drawn (no discs at all). They still count in the
+                              # KPIs, the heat, the queues and the simulated cameras. True: they are drawn as discs (previous look).
+FIGURES_PER_FRAME = 2         # build at most this many new figures per frame (one figure ~0.2 s): no start-up freeze
+FIGURE_HEIGHT_M = 1.75
+DAY_CYCLE = True              # simulated store day (store_day.py): 6 AM .. 11 PM in 3 minutes drives the number of shoppers and the
+                              # static heat (empty at 6 AM, busy at 6 PM). False = fixed crowd and the old 90 s heat memory.
+LIVE_HEAT = True              # setting live_heat: NOW glow under every shopper + ~20 s trail (simulated CCTV chain, usd mode);
+                              # False = only the floor heat, exactly as before. Also the "Live" switch in Store Insights.
+LIVE_NOISE = "PERFECT"        # setting live_heat_noise: PERFECT | REALISTIC (cctv_sim; every noise value is ASSUMED)
+LIVE_NOW_LIFT_M = 0.048       # NOW glow height above the floor (heat 0.03 < ghosts 0.04 < NOW 0.048 < customer dots 0.06)
+LIVE_GHOST_LIFT_M = 0.040
+LIVE_TRAIL_STYLE = "discs"    # "discs" = round NOW glow + separate round trail discs (the previous look); "comet" = ribbon trail + floor patch
+LIVE_FLOOR = LIVE_TRAIL_STYLE == "comet"   # organic heat patch under the shoppers (live_glow.live_floor_image) instead of round NOW discs
+LIVE_FLOOR_S = 0.25          # that floor image is recomputed + uploaded this often (4 Hz)
+LIVE_FLOOR_LIFT_M = 0.035    # between the static heat (0.03) and the trail ribbon (0.04)
+LIVE_FLOOR_TEXTURE = "dt_live_floor"
+LIVE_DRAW_S = 0.1             # trail ghosts are repositioned this often (NOW glow every frame)
 DEBUG = False
 
 _GLOBAL_HANDLE = "_dt_heatmap_instance"
 _FRAME_ID = "dt_heatmap_frame"
 _SESSION_ROOT = "/DT_Heatmap"
+_GLOW_TEXTURE = "dt_glow_"        # live glow: small shared dynamic textures dynamic://dt_glow_<look>, created once
 _FRACTIONAL_OPACITY = "/rtx/raytracing/fractionalCutoutOpacity"  # RTX: soft (not cut-out) transparency
 _WINDOW_TITLE = "Store Insights (placeholder)"
 WINDOW_TITLE = _WINDOW_TITLE
@@ -159,12 +196,32 @@ class DTHeatmap:
         self._heat_xf = self._aisle_xf = self._cust_xf = None   # overlay layers, updated independently
         self._markers = []          # one sc.Transform per customer
         self._heat_dirty = True
+        self._heat_last = None       # previous heat image (skip the upload when it did not visibly change)
+        self._live_ready = False
+        self._live_acc = 0.0         # simulated seconds not yet given to the live chain
         self._heat_provider = None   # overlay: ui.ByteImageProvider behind one sc.Image
         self._heat_image = None
+        self._start_camera_pending = False
+        self.day = store_day.DayClock() if DAY_CYCLE else None   # time of day of the simulated store day (None = off)
+        self._heat_ref = None        # colour-scale EMA carried between redraws (store_sim.heat_image prev_ref)
         self._usd_texture = None     # in-scene: ui.DynamicTextureProvider(HEAT_TEXTURE)
         self._saved_fractional = None
         self._dots = []              # in-scene mode: per customer slot, Sdf specs updated every frame
         self._glow = GLOW
+        self._live = None            # live_glow.LiveChain (simulated CCTV chain), built on the first live frame
+        self._figs = []              # [{"name", "man": dt_man.WalkingMan, "cid": shopper id or None}] (experiment), built on the first frame
+        self._fig_failed = False
+        self._fig_ids = frozenset()  # shoppers drawn as a figure now (their disc is parked)
+        self._fig_t = None
+        self._live_failed = False    # an exception disabled ONLY the live layer (logged once)
+        self._live_slots = []        # per customer slot: pre-built NOW discs (one per level) + trail ghosts
+        self._live_tex = {}          # look index -> ui.DynamicTextureProvider (never re-created)
+        self._live_tex_data = {}     # look index -> uint8 RGBA kept alive for the provider
+        self._live_looks = []        # material paths (Glow slider)
+        self._last_ghost = float("-inf")
+        self._last_floor = float("-inf")
+        self._floor_tex = None
+        self._floor_rgba = None
         self._rig = camera_rig.CameraRig(cameras_file())
         self._cam_buttons = {}
         self._models = {}            # Store Insights switch / slider models (twin_bridge commands keep them in sync)
@@ -174,7 +231,7 @@ class DTHeatmap:
         self.info = {}
         self._window = None
         self._labels = {}
-        self._show = {"heat": True, "customers": True, "aisles": True}
+        self._show = {"heat": True, "customers": True, "aisles": True, "live": bool(LIVE_HEAT)}
         self._last_real = None
         self._last_heat = 0.0
         self._last_label_check = 0.0
@@ -216,9 +273,72 @@ class DTHeatmap:
         self.sim = store_sim.ShopSim(self.lay.grid, self.lay.destinations, self.lay.checkouts,
                                      zone_weights=self.lay.zone_weights)
         self._prewarm_left = PREWARM_S
-        self._prewarm_t0 = time.monotonic()
+        self._prewarm_t0 = dt_clock.now()
         self._heat_dirty, self._last_labels = True, None
+        self._heat_ref = None
+        self._live = None            # new layout: the live chain and its discs are rebuilt
+        self._live_slots = []
+        self._start_camera_pending = bool(START_CAMERA)   # once per store layout
         self._markers = []
+
+    # ---------------------------------------------------------------- simulated store day
+    def _day_start(self):
+        """After the start-up prewarm (which fills the visit statistics with a full crowd): switch to the store day."""
+        if self.day is None or self.sim is None:
+            return
+        self.sim.heat_half_life_s = store_day.HEAT_HALF_LIFE_S
+        self._day_jump(self.day.hour)
+
+    def _day_jump(self, hour):
+        """Set the time of day and make the store look like that hour right away: the shoppers of that hour are in the
+        store and the static heat holds about the last store hour."""
+        if self.day is None or self.sim is None:
+            return
+        self.day.set_hour(hour)
+        self.sim.heat_half_life_s = store_day.HEAT_HALF_LIFE_S
+        self.sim.apply_target_now(store_day.target_customers(self.day.hour, self.sim.max_customers))
+        self.sim.heat[:] = 0.0
+        self.sim.prewarm(int(3 * store_day.HEAT_HALF_LIFE_S))
+        self._heat_dirty = True
+        self._last_heat = float("-inf")
+
+    def set_day_hour(self, hour):
+        """Dashboard slider: jump to this hour (6.0 .. 23.0). Ignored when the store day is off or still preparing."""
+        if self.day is not None and self._prewarm_left <= 0:
+            self._day_jump(hour)
+
+    def set_day_playing(self, on):
+        if self.day is not None:
+            self.day.playing = bool(on)
+
+    def day_state(self):
+        """For the dashboard: {hour, label, playing, start_h, end_h, people} or None when the store day is off."""
+        if self.day is None or self.sim is None:
+            return None
+        return {"hour": round(self.day.hour, 3), "label": self.day.label(), "playing": bool(self.day.playing),
+                "start_h": store_day.DAY_START_H, "end_h": store_day.DAY_END_H, "people": len(self.sim.customers),
+                "figures": self.figure_counts()[1], "discs": self.figure_counts()[2]}
+
+    def restart_sim(self):
+        """New placeholder simulation (same seed) and prewarm again, so a video capture shot starts from the same
+        customers and heat every time. The heat texture and labels are redrawn on the next tick. Returns False
+        when no store layout is loaded yet."""
+        if self.lay is None:
+            return False
+        self.sim = store_sim.ShopSim(self.lay.grid, self.lay.destinations, self.lay.checkouts,
+                                     zone_weights=self.lay.zone_weights)
+        self._prewarm_left = PREWARM_S
+        self._prewarm_t0 = dt_clock.now()
+        self._last_real = None
+        self._heat_dirty, self._last_labels = True, None
+        self._heat_ref = None
+        self._live = None
+        self._last_heat = self._last_label_check = float("-inf")
+        return True
+
+    @property
+    def prewarm_done(self):
+        return self.sim is not None and self._prewarm_left <= 0
 
     # ---------------------------------------------------------------- per frame
     def _on_update(self, *_):
@@ -228,7 +348,7 @@ class DTHeatmap:
         try:
             self._tick()
         except Exception as exc:
-            now = time.monotonic()
+            now = dt_clock.now()
             if now - self._last_err > 5.0:  # do not flood the console
                 self._last_err = now
                 carb.log_error(f"[dt_heatmap] {exc}")
@@ -263,15 +383,21 @@ class DTHeatmap:
         if self.sim is None:
             return
 
-        now = time.monotonic()
+        now = dt_clock.now()
+        if self._start_camera_pending:
+            # first frame with a ready store: move Kit's camera to START_CAMERA (same as pressing its button)
+            self._start_camera_pending = False
+            _log(f"start view: {START_CAMERA}")
+            self._on_camera(START_CAMERA)
         if self._prewarm_left > 0:  # fill the heatmap a chunk per frame instead of freezing the UI
             n = min(PREWARM_CHUNK_S, self._prewarm_left)
             self.sim.prewarm(n)
             self._prewarm_left -= n
             if self._prewarm_left <= 0:
                 _log(f"placeholder data: {PREWARM_S}s of shopping simulated "
-                     f"({time.monotonic() - self._prewarm_t0:.1f}s over several frames)")
+                     f"({dt_clock.now() - self._prewarm_t0:.1f}s over several frames)")
                 self._last_real = None
+                self._day_start()
             if now - self._last_window > 0.25:
                 self._last_window = now
                 with perf_monitor.timed("hm.window"):
@@ -283,6 +409,9 @@ class DTHeatmap:
         dt = min(now - self._last_real, 0.25) * SIM_SPEED
         self._last_real = now
         with perf_monitor.timed("hm.step"):
+            if self.day is not None:
+                self.day.step(dt / SIM_SPEED)
+                self.sim.set_target(store_day.target_customers(self.day.hour, self.sim.max_customers))
             self.sim.step(dt)
 
         if not self._ensure_view():
@@ -297,6 +426,8 @@ class DTHeatmap:
             self._last_label_check = now
             with perf_monitor.timed("hm.labels"):
                 self._redraw_labels()
+        if self._live_wanted() and not self._live_failed and self._mode == "usd":
+            self._tick_live_safe(stage, dt, now)
         if self._show["customers"]:
             if self._mode == "usd":
                 with perf_monitor.timed("hm.dots"):
@@ -396,7 +527,8 @@ class DTHeatmap:
         self._heat_dirty, self._last_labels = True, None
 
     def _customer_pos(self, c):
-        return self.lay.world(c.pos[0], c.pos[1], DOT_LIFT_M)
+        p = self.sim.draw_pos(c)       # simulated position + collision-avoidance offset
+        return self.lay.world(p[0], p[1], DOT_LIFT_M)
 
     def _rotation(self, heading):
         """Matrix turning the dot's notch (+x) to `heading` around the stage's up axis."""
@@ -445,11 +577,21 @@ class DTHeatmap:
         if not self._show["heat"]:
             return
         with perf_monitor.timed("hm.heat.image"):
-            rgba = store_sim.heat_image(self.lay.grid, self.sim.heat)
+            # Short heat memory makes the raw 97th-percentile colour scale jump as shoppers come and go; smoothing it
+            # across redraws (EMA inside heat_image) keeps the colours from pumping brighter / darker every 2 s.
+            rgba, self._heat_ref = store_sim.heat_image(self.lay.grid, self.sim.heat, prev_ref=self._heat_ref,
+                                                        return_ref=True, px_per_cell=HEAT_PX_PER_CELL,
+                                                        fixed_ref=store_day.DAY_HEAT_REF if self.day is not None else None,
+                                                        gamma=store_day.DAY_HEAT_GAMMA if self.day is not None else 1.0)
         if HEAT_FLIP_V:
             rgba = rgba[::-1]
         rgba = np.ascontiguousarray(rgba)
         size = [rgba.shape[1], rgba.shape[0]]
+        last = self._heat_last
+        if (not self._heat_dirty and last is not None and last.shape == rgba.shape
+                and int(np.abs(rgba.astype(np.int16) - last).max()) <= HEAT_SKIP_DIFF):
+            return                                    # nothing visibly changed: no upload, no stall
+        self._heat_last = rgba
         if self._mode == "usd":
             self._ensure_usd(stage)
             with perf_monitor.timed("hm.heat.upload"):
@@ -466,7 +608,8 @@ class DTHeatmap:
         self._upload_keepalive = rgba
         try:
             capsule = _capsule(rgba)
-            provider.set_raw_bytes_data(capsule, size, ui.TextureFormat.RGBA8_UNORM)
+            with perf_monitor.timed("hm.upload.set"):      # Kit's hand-off alone (vs hm.heat.upload = this whole call)
+                provider.set_raw_bytes_data(capsule, size, ui.TextureFormat.RGBA8_UNORM)
         except Exception as exc:
             if not getattr(self, "_raw_upload_warned", False):
                 self._raw_upload_warned = True
@@ -593,7 +736,7 @@ class DTHeatmap:
         """One flat disc + white notch per customer slot in the session layer, created once. Only the slot's
         translate / rotate change every frame (written in one Sdf change block); kind changes swap the
         material and size. Discs are real geometry, so walls and shelves hide them."""
-        n = len(self.sim.customers)
+        n = self.sim.max_customers          # one disc per possible shopper; unused ones are parked below the floor
         if len(self._dots) == n and stage.GetPrimAtPath(_SESSION_ROOT + "/Customers"):
             return
         self._ensure_usd(stage)
@@ -618,13 +761,15 @@ class DTHeatmap:
                     ("emissive_color", Sdf.ValueTypeNames.Color3f, Gf.Vec3f(*rgb)),
                     ("emissive_intensity", Sdf.ValueTypeNames.Float, float(CUSTOMER_GLOW)),
                 ))
-            for k, c in enumerate(self.sim.customers):
+            for k in range(n):
+                c = self.sim.customers[k] if k < len(self.sim.customers) else None
+                kind = c.kind if c is not None else "cart"
                 path = f"{_SESSION_ROOT}/Customers/C_{k:02d}"
                 xf = UsdGeom.Xform.Define(stage, path)
-                xf.AddTranslateOp().Set(Gf.Vec3d(*self._customer_pos(c)))
+                xf.AddTranslateOp().Set(Gf.Vec3d(*(self._customer_pos(c) if c is not None else self._parked())))
                 rot = xf.AddRotateZOp() if up == 2 else xf.AddRotateYOp()
-                rot.Set(self._dot_angle(c.heading))
-                r, npos, nsize = self._dot_geometry(c.kind)
+                rot.Set(self._dot_angle(c.heading if c is not None else 0.0))
+                r, npos, nsize = self._dot_geometry(kind)
                 disc = UsdGeom.Cylinder.Define(stage, path + "/Disc")
                 disc.CreateAxisAttr().Set(axis)
                 disc.CreateRadiusAttr().Set(r)
@@ -636,14 +781,87 @@ class DTHeatmap:
                 notch.AddScaleOp().Set(nsize)
                 for g in (disc, notch):
                     g.GetPrim().CreateAttribute("primvars:doNotCastShadows", Sdf.ValueTypeNames.Bool).Set(True)
-                UsdShade.MaterialBindingAPI.Apply(disc.GetPrim()).Bind(looks[c.kind])
+                UsdShade.MaterialBindingAPI.Apply(disc.GetPrim()).Bind(looks[kind])
                 UsdShade.MaterialBindingAPI.Apply(notch.GetPrim()).Bind(looks["notch"])
                 rot_name = "xformOp:rotateZ" if up == 2 else "xformOp:rotateY"
                 self._dots.append({
                     "t": layer.GetAttributeAtPath(f"{path}.xformOp:translate"),
                     "r": layer.GetAttributeAtPath(f"{path}.{rot_name}"),
-                    "disc": disc, "notch": notch, "kind": c.kind, "looks": looks,
+                    "disc": disc, "notch": notch, "kind": kind, "looks": looks, "parked": c is None,
                 })
+
+    def _parked(self):
+        """Stage position below the floor where unused customer discs / glow quads wait."""
+        return tuple(self.lay.world(0.0, 0.0, -1000.0))
+
+    def _make_figures(self):
+        figs, k = [], 0
+        for char, shirt, count in FIGURE_PLAN:
+            for _ in range(count):
+                if char == "man":
+                    colors = {"Material_004": SHIRT_COLORS[shirt]}
+                    if shirt == "blue":
+                        colors["Material_006"] = BLUE_SHIRT_TROUSERS
+                    man = dt_man.WalkingMan(walking_man_asset(), _SESSION_ROOT + "/Customers", name=f"Fig_{k:02d}_man_{shirt}",
+                                            phase0=k * 0.137, colors=colors)
+                else:
+                    walk, idle = character_asset(char)
+                    man = dt_man.WalkingMan(walk, _SESSION_ROOT + "/Customers", height_m=FIGURE_HEIGHT_M, stride_m=2.0,
+                                            idle_asset=idle, name=f"Fig_{k:02d}_{char}", phase0=k * 0.137)
+                figs.append({"name": char if shirt is None else f"{char} {shirt}", "man": man, "cid": None, "built": False})
+                k += 1
+        return figs
+
+    def _update_figures(self, stage, custs):
+        """EXPERIMENT: animated figures replace the discs of a few shoppers. A figure follows ONE shopper (by id); when that
+        shopper leaves the store the figure takes the next shopper that has no figure (it jumps to them). Any exception is
+        logged once and switches off only the figures (the discs keep running)."""
+        try:
+            if self.lay.axes[2] != 2:
+                raise RuntimeError("the walking figures need a Z-up stage")
+            if not self._figs:
+                self._figs = self._make_figures()
+            budget = FIGURES_PER_FRAME
+            for f in self._figs:
+                if not f["built"]:
+                    if budget <= 0:
+                        continue
+                    budget -= 1
+                f["built"] = True
+                if f["man"].ensure(stage, self.lay.units_per_m):
+                    m = f["man"]
+                    n_mesh = sum(1 for p in Usd.PrimRange(stage.GetPrimAtPath(m.prim_path), Usd.TraverseInstanceProxies())
+                                 if p.IsA(UsdGeom.Mesh))
+                    _log(f"walking figure built: {f['name']} ({n_mesh} meshes, {m.rots.shape[1]} joints, idle clip "
+                         f"{'yes' if m.idle_clip is not None else 'no'}, scale {m._scale:.3f}) "
+                         f"[{sum(1 for g in self._figs if g['built'])}/{len(self._figs)}]")
+            now = dt_clock.now()
+            dt = 0.0 if self._fig_t is None else min(max(now - self._fig_t, 0.0), 0.25)
+            self._fig_t = now
+            by_id = {c.id: c for c in custs}
+            ready = [f for f in self._figs if f["built"]]
+            for f, cid in zip(ready, dt_man.assign_figures([f["cid"] for f in ready], [c.id for c in custs])):
+                f["cid"] = cid
+            for f in ready:
+                c = by_id.get(f["cid"])
+                f["man"].update(stage, self._customer_pos(c) if c is not None else None,
+                                c.heading if c is not None else 0.0, c.speed if c is not None else 0.0, dt)
+            self._fig_ids = frozenset(f["cid"] for f in self._figs if f["cid"] is not None)
+        except Exception as exc:
+            self._fig_failed = True
+            self._fig_ids = frozenset()
+            _log(f"ERROR walking figures disabled (the discs keep running): {exc!r}")
+            for f in self._figs:
+                try:
+                    f["man"].remove(stage)
+                except Exception:
+                    pass
+
+    def figure_counts(self):
+        """(shoppers in the store, shoppers drawn as animated figures, shoppers drawn as discs)."""
+        n = len(self.sim.customers) if self.sim is not None else 0
+        fig = len(self._fig_ids) if WALKING_FIGURES and not self._fig_failed else 0
+        return n, fig, (n - fig) if SHOW_DISCS or not (WALKING_FIGURES and not self._fig_failed) else 0
 
     def _dot_angle(self, heading):
         """Heading (radians, from +a towards +b) -> rotate op angle in degrees."""
@@ -652,10 +870,21 @@ class DTHeatmap:
 
     def _move_dots(self, stage):
         self._ensure_dots(stage)
+        custs = self.sim.customers
+        fig_ids = self._fig_ids if WALKING_FIGURES and not self._fig_failed else frozenset()
         with Sdf.ChangeBlock():  # one notification for all customers
-            for d, c in zip(self._dots, self.sim.customers):
-                d["t"].default = Gf.Vec3d(*self._customer_pos(c))
-                d["r"].default = float(self._dot_angle(c.heading))
+            for k, d in enumerate(self._dots):
+                if SHOW_DISCS and k < len(custs) and custs[k].id not in fig_ids:
+                    c = custs[k]
+                    d["t"].default = Gf.Vec3d(*self._customer_pos(c))
+                    d["r"].default = float(self._dot_angle(c.heading))
+                    d["parked"] = False
+                elif not d["parked"]:       # fewer shoppers than discs (quiet hour): park the extra discs
+                    d["t"].default = Gf.Vec3d(*self._parked())
+                    d["parked"] = True
+        if WALKING_FIGURES and not self._fig_failed:
+            with perf_monitor.timed("hm.figures"):
+                self._update_figures(stage, custs)
         for d, c in zip(self._dots, self.sim.customers):
             if d["kind"] != c.kind:   # this slot got a new customer with the other kind (rare)
                 r, npos, nsize = self._dot_geometry(c.kind)
@@ -668,6 +897,279 @@ class DTHeatmap:
                     UsdShade.MaterialBindingAPI(d["disc"].GetPrim()).Bind(d["looks"][c.kind])
                 d["kind"] = c.kind
 
+    # ---------------------------------------------------------------- live NOW glow + trail ("usd" mode)
+    def _live_wanted(self):
+        """Live glow + trail only while the shoppers themselves are shown (dashboard "Shoppers" switch)."""
+        return bool(self._show["live"] and self._show["customers"])
+
+    def _tick_live_safe(self, stage, dt, now):
+        """Any exception in the live layer is logged ONCE and switches off only that layer (the floor heat, the
+        customer discs and everything else keep running)."""
+        try:
+            with perf_monitor.timed("hm.live"):
+                self._tick_live(stage, dt, now)
+        except Exception as exc:
+            self._live_failed = True
+            _log(f"ERROR live NOW glow + trail disabled (floor heat unchanged): {exc!r}")
+            try:
+                self._set_usd_visible("Live", False)
+            except Exception:
+                pass
+
+    def _tick_live(self, stage, dt, now):
+        if self._live is None:
+            t0 = time.perf_counter()
+            self._live = live_glow.LiveChain(self.lay.grid, LIVE_NOISE)
+            self._live_ready = False
+            _log(f"live NOW glow + trail: simulated CCTV chain ({self._live.mode}, {len(self._live.cams)} cameras, "
+                 f"{self._live.n_occluders} occluders) built in {time.perf_counter() - t0:.2f}s; "
+                 f"trail {live_glow.TRAIL_LENGTH_S:g} s (live_glow.TRAIL_LENGTH_S), {len(live_glow.TRAIL_AGES_S)} ghosts at "
+                 f"{', '.join(f'{a:g}' for a in live_glow.TRAIL_AGES_S)} s ago")
+            if self._live.n_occluders == 0:
+                _log("live: data/cctv_occluders.json missing - cameras see through fixtures (run scripts/preview_cctv_cameras.py)")
+        customers = self.sim.customers
+        self._live_acc += dt
+        if self._live_acc < LIVE_CHAIN_S and self._live_ready:
+            return                       # cameras report at 5 fps: nothing new to compute or draw this frame
+        step, self._live_acc = self._live_acc, 0.0
+        with perf_monitor.timed("hm.live.chain"):
+            self._live.update(customers, step)
+            states = self._visible_states(customers, self._live.states(customers))
+        self._ensure_live(stage, self.sim.max_customers)
+        self._live_ready = True
+        with perf_monitor.timed("hm.live.draw"):
+            self._draw_live(states, now)
+        self._draw_live_floor(now)
+
+    def _visible_states(self, customers, states):
+        """The live glow + trail only under shoppers that are DRAWN (an animated figure, or a disc when SHOW_DISCS): a shopper
+        without a body must not leave a glow / trail behind (heat with nobody there). Their history keeps running, so the trail
+        is there as soon as they get a figure."""
+        if SHOW_DISCS or not (WALKING_FIGURES and not self._fig_failed):
+            return states
+        ids = self._fig_ids
+        empty = live_glow.SlotState(None, -1, [None] * len(live_glow.TRAIL_AGES_S), 0.0, None)
+        return [st if c.id in ids else empty for c, st in zip(customers, states)]
+
+    def _ensure_live(self, stage, n):
+        """Soft glow discs per customer slot in the session layer, created ONCE: len(NOW levels) NOW discs + one
+        ghost per trail age. Each is a textured quad (shared small dynamic texture per look, same OmniPBR recipe as the
+        heat quad). Afterwards only translate / visibility change, in one Sdf change block. No material is re-bound."""
+        if len(self._live_slots) == n and stage.GetPrimAtPath(_SESSION_ROOT + "/Live"):
+            return
+        self._ensure_usd(stage)
+        layer = stage.GetSessionLayer()
+        u = self.lay.units_per_m
+        n_now = len(live_glow.NOW_LEVEL_VALUES)
+        # looks: the NOW discs, then one per comet piece (colour + opacity fade along the piece)
+        if LIVE_TRAIL_STYLE == "comet":
+            textures = ([live_glow.glow_texture(v) for v in live_glow.NOW_LEVEL_VALUES]
+                        + [live_glow.comet_texture(v0, v1) for v0, v1 in live_glow.comet_look_values()])
+        else:       # NOW levels, then one round ghost per trail age
+            textures = [live_glow.glow_texture(v) for v in live_glow.look_values()]
+        self._live_looks = []
+        for i, tex in enumerate(textures):
+            tex = np.ascontiguousarray(tex)
+            if i not in self._live_tex:
+                self._live_tex[i] = ui.DynamicTextureProvider(f"{_GLOW_TEXTURE}{i}")
+            self._live_tex_data[i] = tex
+            self._upload(self._live_tex[i], tex, [tex.shape[1], tex.shape[0]])
+        off = self.lay.world(0.0, 0.0, 0.0)
+
+        def quad_points(radius_m):
+            r = radius_m * u
+            pts = []
+            for da, db in ((-r, -r), (r, -r), (r, r), (-r, r)):
+                w = self.lay.world(da, db, 0.0)
+                pts.append(Gf.Vec3f(*[w[k] - off[k] for k in range(3)]))
+            return pts
+
+        self._live_slots = []
+        with Usd.EditContext(stage, layer):
+            if stage.GetPrimAtPath(_SESSION_ROOT + "/Live"):
+                stage.RemovePrim(_SESSION_ROOT + "/Live")
+            root = UsdGeom.Xform.Define(stage, _SESSION_ROOT + "/Live")
+            if not self._live_wanted():
+                root.MakeInvisible()
+            mats = []
+            for i, _ in enumerate(textures):
+                tex = Sdf.AssetPath(f"dynamic://{_GLOW_TEXTURE}{i}")
+                path = f"{_SESSION_ROOT}/Looks/Glow_{i}"
+                mats.append(self._omnipbr(stage, path, (
+                    ("diffuse_texture", Sdf.ValueTypeNames.Asset, tex),
+                    ("enable_opacity", Sdf.ValueTypeNames.Bool, True),
+                    ("enable_opacity_texture", Sdf.ValueTypeNames.Bool, True),
+                    ("opacity_texture", Sdf.ValueTypeNames.Asset, tex),
+                    ("opacity_mode", Sdf.ValueTypeNames.Int, 0),
+                    ("opacity_threshold", Sdf.ValueTypeNames.Float, 0.0),
+                    ("enable_emission", Sdf.ValueTypeNames.Bool, True),
+                    ("emissive_color_texture", Sdf.ValueTypeNames.Asset, tex),
+                    ("emissive_intensity", Sdf.ValueTypeNames.Float, float(self._glow)),
+                    ("reflection_roughness_constant", Sdf.ValueTypeNames.Float, 1.0),
+                    ("specular_level", Sdf.ValueTypeNames.Float, 0.0),
+                )))
+                self._live_looks.append(path)
+            now_pts, ghost_pts = quad_points(live_glow.NOW_RADIUS_M), quad_points(live_glow.GHOST_RADIUS_M)
+            uv = Vt.Vec2fArray([(0, 0), (1, 0), (1, 1), (0, 1)])
+
+            def disc(path, pts, mat):
+                mesh = UsdGeom.Mesh.Define(stage, path)
+                prim = mesh.GetPrim()
+                prim.CreateAttribute("primvars:doNotCastShadows", Sdf.ValueTypeNames.Bool).Set(True)
+                mesh.CreateDoubleSidedAttr().Set(True)
+                mesh.CreatePointsAttr().Set(Vt.Vec3fArray(pts))
+                mesh.CreateFaceVertexCountsAttr().Set(Vt.IntArray([4]))
+                mesh.CreateFaceVertexIndicesAttr().Set(Vt.IntArray([0, 1, 2, 3]))
+                mesh.CreateExtentAttr().Set(Vt.Vec3fArray([pts[0], pts[2]]))
+                UsdGeom.PrimvarsAPI(prim).CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray,
+                                                         UsdGeom.Tokens.vertex).Set(uv)
+                mesh.AddTranslateOp().Set(Gf.Vec3d(*self.lay.world(0.0, 0.0, -1000.0)))
+                mesh.CreateVisibilityAttr().Set(UsdGeom.Tokens.invisible)
+                UsdShade.MaterialBindingAPI.Apply(prim).Bind(mat)
+                return {"t": layer.GetAttributeAtPath(f"{path}.xformOp:translate"),
+                        "vis": layer.GetAttributeAtPath(f"{path}.visibility"), "on": False, "pos": None}
+
+            if LIVE_FLOOR:
+                self._build_floor_quad(stage)
+            sub = live_glow.COMET_SUBDIV
+
+            def ribbon(path, mat):
+                """One comet piece: a strip of `sub` quads along the path. Its points are WORLD positions (no transform),
+                rewritten while the shopper walks; u runs along the path (head -> tail), v across."""
+                mesh = UsdGeom.Mesh.Define(stage, path)
+                prim = mesh.GetPrim()
+                prim.CreateAttribute("primvars:doNotCastShadows", Sdf.ValueTypeNames.Bool).Set(True)
+                mesh.CreateDoubleSidedAttr().Set(True)
+                hidden = Gf.Vec3f(*self.lay.world(0.0, 0.0, -1000.0))
+                mesh.CreatePointsAttr().Set(Vt.Vec3fArray([hidden] * (2 * (sub + 1))))
+                mesh.CreateFaceVertexCountsAttr().Set(Vt.IntArray([4] * sub))
+                mesh.CreateFaceVertexIndicesAttr().Set(Vt.IntArray(
+                    [v for i in range(sub) for v in (2 * i, 2 * i + 1, 2 * i + 3, 2 * i + 2)]))
+                UsdGeom.PrimvarsAPI(prim).CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray,
+                                                         UsdGeom.Tokens.vertex).Set(Vt.Vec2fArray(
+                    [(i / sub, v) for i in range(sub + 1) for v in (0.0, 1.0)]))
+                mesh.CreateVisibilityAttr().Set(UsdGeom.Tokens.invisible)
+                UsdShade.MaterialBindingAPI.Apply(prim).Bind(mat)
+                return {"p": layer.GetAttributeAtPath(f"{path}.points"),
+                        "vis": layer.GetAttributeAtPath(f"{path}.visibility"), "on": False, "pos": None}
+
+            for k in range(n):
+                slot = {"now": [disc(f"{_SESSION_ROOT}/Live/N_{k:02d}_{l}", now_pts, mats[l]) for l in range(n_now)],
+                        "ghost": [], "comet": []}
+                if LIVE_TRAIL_STYLE == "comet":
+                    slot["comet"] = [ribbon(f"{_SESSION_ROOT}/Live/T_{k:02d}_{j}", mats[n_now + j])
+                                     for j in range(len(live_glow.COMET_AGES_S) - 1)]
+                else:
+                    slot["ghost"] = [disc(f"{_SESSION_ROOT}/Live/G_{k:02d}_{j}", ghost_pts, mats[n_now + j])
+                                     for j in range(len(live_glow.TRAIL_AGES_S))]
+                self._live_slots.append(slot)
+
+    def _build_floor_quad(self, stage):
+        """One floor quad under /Live with its own dynamic texture (created once, only re-uploaded)."""
+        if self._floor_tex is None:
+            self._floor_tex = ui.DynamicTextureProvider(LIVE_FLOOR_TEXTURE)
+        b0, b1, b2, b3 = self.lay.grid.b
+        tex = Sdf.AssetPath(f"dynamic://{LIVE_FLOOR_TEXTURE}")
+        mesh = UsdGeom.Mesh.Define(stage, _SESSION_ROOT + "/Live/Floor")
+        prim = mesh.GetPrim()
+        prim.CreateAttribute("primvars:doNotCastShadows", Sdf.ValueTypeNames.Bool).Set(True)
+        mesh.CreateDoubleSidedAttr().Set(True)
+        corners = [(b0, b1), (b2, b1), (b2, b3), (b0, b3)]
+        pts = [Gf.Vec3f(*self.lay.world(a, b, LIVE_FLOOR_LIFT_M)) for a, b in corners]
+        mesh.CreatePointsAttr().Set(Vt.Vec3fArray(pts))
+        mesh.CreateFaceVertexCountsAttr().Set(Vt.IntArray([4]))
+        mesh.CreateFaceVertexIndicesAttr().Set(Vt.IntArray([0, 1, 2, 3]))
+        mesh.CreateExtentAttr().Set(Vt.Vec3fArray([pts[0], pts[2]]))
+        UsdGeom.PrimvarsAPI(prim).CreatePrimvar("st", Sdf.ValueTypeNames.TexCoord2fArray,
+                                                UsdGeom.Tokens.vertex).Set(Vt.Vec2fArray([(0, 0), (1, 0), (1, 1), (0, 1)]))
+        mat = self._omnipbr(stage, _SESSION_ROOT + "/Looks/LiveFloor", (
+            ("diffuse_texture", Sdf.ValueTypeNames.Asset, tex),
+            ("enable_opacity", Sdf.ValueTypeNames.Bool, True),
+            ("enable_opacity_texture", Sdf.ValueTypeNames.Bool, True),
+            ("opacity_texture", Sdf.ValueTypeNames.Asset, tex),
+            ("opacity_mode", Sdf.ValueTypeNames.Int, 0),
+            ("opacity_threshold", Sdf.ValueTypeNames.Float, 0.0),
+            ("enable_emission", Sdf.ValueTypeNames.Bool, True),
+            ("emissive_color_texture", Sdf.ValueTypeNames.Asset, tex),
+            ("emissive_intensity", Sdf.ValueTypeNames.Float, float(self._glow)),
+            ("reflection_roughness_constant", Sdf.ValueTypeNames.Float, 1.0),
+            ("specular_level", Sdf.ValueTypeNames.Float, 0.0),
+        ))
+        UsdShade.MaterialBindingAPI.Apply(prim).Bind(mat)
+        self._last_floor = float("-inf")          # upload a first image right away
+
+    def _draw_live_floor(self, now):
+        """Organic live heat under the shoppers: LiveHeat.trail (NOW + the decaying recent path) on the fixed scale."""
+        if not LIVE_FLOOR or self._floor_tex is None or now - self._last_floor < LIVE_FLOOR_S:
+            return
+        self._last_floor = now
+        with perf_monitor.timed("hm.live.floor"):
+            rgba = live_glow.live_floor_image(self.lay.grid, self._live.heat.trail)
+            if HEAT_FLIP_V:
+                rgba = rgba[::-1]
+            rgba = np.ascontiguousarray(rgba)
+            self._floor_rgba = rgba                       # own buffer, alive until the next upload
+            self._upload(self._floor_tex, rgba, [rgba.shape[1], rgba.shape[0]])
+
+    @staticmethod
+    def _live_set(d, p, lift_pos):
+        """Show disc d at lift_pos (a stage position) or hide it (p None). Writes only on change."""
+        if p is None:
+            if d["on"]:
+                d["vis"].default = UsdGeom.Tokens.invisible
+                d["on"] = False
+            return
+        if d["pos"] != lift_pos:
+            d["t"].default = Gf.Vec3d(*lift_pos)
+            d["pos"] = lift_pos
+        if not d["on"]:
+            d["vis"].default = UsdGeom.Tokens.inherited
+            d["on"] = True
+
+    @staticmethod
+    def _ribbon_set(d, pts):
+        """Show comet piece d with these world points (flat [left, right, left, right, ...]) or hide it (None)."""
+        if pts is None:
+            if d["on"]:
+                d["vis"].default = UsdGeom.Tokens.invisible
+                d["on"] = False
+            return
+        if d["pos"] != pts:
+            d["p"].default = Vt.Vec3fArray([Gf.Vec3f(*q) for q in pts])
+            d["pos"] = pts
+        if not d["on"]:
+            d["vis"].default = UsdGeom.Tokens.inherited
+            d["on"] = True
+
+    def _draw_live(self, states, now):
+        u = self.lay.units_per_m
+        ghosts_due = now - self._last_ghost >= LIVE_DRAW_S
+        if ghosts_due:
+            self._last_ghost = now
+        world = self.lay.world
+        with Sdf.ChangeBlock():  # one notification for every disc
+            for slot in self._live_slots[len(states):]:        # fewer shoppers than slots: hide the unused ones
+                for d in slot["now"] + slot["ghost"]:
+                    self._live_set(d, None, None)
+                for d in slot["comet"]:
+                    self._ribbon_set(d, None)
+            for slot, st in zip(self._live_slots, states):
+                pos = None
+                if st.xy is not None and st.level >= 0:
+                    pos = tuple(world(st.xy[0] * u, st.xy[1] * u, LIVE_NOW_LIFT_M))
+                for l, d in enumerate(slot["now"]):
+                    self._live_set(d, pos if (l == st.level and not LIVE_FLOOR) else None, pos)
+                if ghosts_due and slot["ghost"]:        # round trail discs at the positions of TRAIL_AGES_S ago
+                    for d, g in zip(slot["ghost"], st.ghosts):
+                        self._live_set(d, g, None if g is None else tuple(world(g[0] * u, g[1] * u, LIVE_GHOST_LIFT_M)))
+                if ghosts_due:        # comet trail: ribbon pieces follow the recent path
+                    for d, piece in zip(slot["comet"], st.comet or ()):
+                        if piece is None:
+                            self._ribbon_set(d, None)
+                            continue
+                        self._ribbon_set(d, tuple(tuple(world(e[0] * u, e[1] * u, LIVE_GHOST_LIFT_M))
+                                                  for pair in piece for e in pair))
+
     def _set_glow(self, value):
         """Glow slider: emissive intensity of the in-scene heatmap (customers keep CUSTOMER_GLOW)."""
         self._glow = float(value)
@@ -679,6 +1181,10 @@ class DTHeatmap:
             attr = stage.GetPrimAtPath(f"{_SESSION_ROOT}/Looks/Heat/Shader").GetAttribute("inputs:emissive_intensity")
             if attr:
                 attr.Set(self._glow)
+            for path in self._live_looks:
+                a = stage.GetPrimAtPath(path + "/Shader").GetAttribute("inputs:emissive_intensity")
+                if a:
+                    a.Set(self._glow)
 
     def _set_usd_visible(self, child, visible):
         stage = omni.usd.get_context().get_stage()
@@ -691,6 +1197,7 @@ class DTHeatmap:
 
     def _remove_usd(self):
         self._dots = []
+        self._live_slots = []   # the prims go with /DT_Heatmap; the chain and the textures are kept
         stage = omni.usd.get_context().get_stage()
         if stage is not None:
             try:
@@ -775,7 +1282,7 @@ class DTHeatmap:
             if not self._rig.defaults:
                 self._camera_defaults(stage, vp)
             view = self._read_pose(stage, vp.camera_path)
-            if self._rig.request(name, view, time.monotonic()):
+            if self._rig.request(name, view, dt_clock.now()):
                 if str(vp.camera_path) != _PERSP:   # e.g. looking through /Root/Camera: never move that prim
                     vp.camera_path = _PERSP
                 self._tick_cameras(stage)           # first frame of the glide right away
@@ -811,7 +1318,7 @@ class DTHeatmap:
         if not self._rig.defaults:
             self._camera_defaults(stage, vp)     # so the camera buttons work afterwards
         view = self._read_pose(stage, vp.camera_path)
-        ok = self._rig.glide_to(pose, view, time.monotonic())
+        ok = self._rig.glide_to(pose, view, dt_clock.now())
         if ok:
             if str(vp.camera_path) != _PERSP:
                 vp.camera_path = _PERSP
@@ -842,7 +1349,7 @@ class DTHeatmap:
         _log("cameras reset to their default views")
 
     def _tick_cameras(self, stage):
-        pose, done = self._rig.update(time.monotonic())
+        pose, done = self._rig.update(dt_clock.now())
         if pose is None:
             return
         try:
@@ -917,7 +1424,8 @@ class DTHeatmap:
                                 self._cam_buttons[name] = ui.Button(name, clicked_fn=lambda n=name: self._on_camera(n))
                             ui.Button("Reset cameras", clicked_fn=self._reset_cameras)
                         L["camera_status"] = ui.Label("", style={"color": 0xFF8AA0B0, "font_size": 12})
-                        for key, text in (("heat", "Heatmap"), ("customers", "Customers"), ("aisles", "Top aisles")):
+                        for key, text in (("heat", "Heatmap"), ("customers", "Customers"), ("aisles", "Top aisles"),
+                                          ("live", "Live: shoppers now + trail (simulated CCTV)")):
                             with ui.HStack(height=22):
                                 cb = ui.CheckBox(width=22)
                                 cb.model.set_value(self._show[key])
@@ -967,6 +1475,8 @@ class DTHeatmap:
                             for kind, text in (("cart", " cart   "), ("basket", " basket")):
                                 ui.Circle(width=12, height=12, style={"background_color": C_CUSTOMER[kind]})
                                 ui.Label(text, width=0, style={"font_size": 12})
+                        # derived from the constants: the floor heat is an average over about two half-lives
+                        L["legend"] = ui.Label("", style={"color": 0xFF8AA0B0, "font_size": 12}, word_wrap=True)
                         with ui.HStack(height=16):
                             ui.Label("Heat:", width=40, style={"font_size": 12})
                             ui.Label("low ", width=0, style={"font_size": 12})
@@ -1026,6 +1536,9 @@ class DTHeatmap:
             self._last_heat = 0.0
         elif key == "customers":
             self._set_usd_visible("Customers", value)
+            self._set_usd_visible("Live", self._live_wanted() and not self._live_failed)   # glow + trail follow the shoppers
+        elif key == "live":
+            self._set_usd_visible("Live", self._live_wanted() and not self._live_failed)
         elif key == "aisles":
             self._last_labels = None
             self._last_label_check = 0.0
@@ -1042,6 +1555,14 @@ class DTHeatmap:
         else:
             L["status"].text = ""
         L["perf"].text = perf_monitor.summary()
+        heat_min = round(2 * (self.sim.heat_half_life_s if self.sim is not None else store_sim.HEAT_HALF_LIFE_S) / 60)
+        if self._live_failed:
+            L["legend"].text = f"Live glow off (error, see log). Floor heat: last ~{heat_min} min (simulated)"
+        elif self._live_wanted() and self._mode == "usd":
+            L["legend"].text = (f"Live: shoppers now + trail ~{live_glow.TRAIL_LENGTH_S:g} s (simulated); "
+                                f"floor heat: last ~{heat_min} min")
+        else:
+            L["legend"].text = f"Live heat - last ~{heat_min} min, simulated data"
         kinds = s.kinds()
         L["customers"].text = f"{len(s.customers)}  ({kinds.get('cart', 0)} carts, {kinds.get('basket', 0)} baskets)"
         L["trip"].text = f"{s.avg_trip_s() / 60.0:.1f} min"

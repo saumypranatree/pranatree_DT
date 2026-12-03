@@ -4,7 +4,7 @@
  *   - streamClient.ts (integration team): WebRTC stream from Isaac Sim + dtState / dtSelection / dtCommand messages
  * The dashboard only talks to this interface.
  */
-import type { TwinCommand, TwinSelection, TwinState, TwinStatus } from './types';
+import type { DetectionsMsg, TwinCommand, TwinSelection, TwinState, TwinStatus } from './types';
 
 export type Unsubscribe = () => void;
 
@@ -15,5 +15,7 @@ export interface TwinClient {
   onState(cb: (state: TwinState) => void): Unsubscribe;
   onSelection(cb: (selection: TwinSelection) => void): Unsubscribe;
   onStatus(cb: (status: TwinStatus, detail?: string) => void): Unsubscribe;
+  /** Person boxes of the CCTV camera view, ~10 per second (dtDetections). The demo client has no video and sends none. */
+  onDetections(cb: (msg: DetectionsMsg) => void): Unsubscribe;
   send(command: TwinCommand): void;
 }

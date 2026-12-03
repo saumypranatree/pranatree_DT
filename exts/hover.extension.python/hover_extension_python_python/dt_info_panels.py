@@ -38,6 +38,11 @@ from omni.kit.viewport.utility import get_active_viewport_window
 from omni.ui import scene as sc
 from pxr import Sdf, Usd, UsdGeom, UsdLux
 
+try:
+    from . import dt_clock
+except ImportError:  # loaded as a top-level module (tests / Script Editor)
+    import dt_clock
+
 # ------------------------------------------------------------------ settings
 try:
     from .paths import default_data_file
@@ -77,7 +82,7 @@ TYPE_STYLE = {
 # (row label, value key) per object type
 TYPE_FIELDS = {
     "shelf": [("Max Product Pickup", "max_product_pickup"), ("No. of Products", "num_products"),
-              ("Stock %", "stock_percent")],
+              ("Stock %", "stock_percent"), ("Empty Space", "gaps")],
     "wall_fridge": [("Door Status", "door_status"), ("Temperature", "temperature_c"),
                     ("Energy Consumption", "power_w")],
     "fridge": [("Door Status", "door_status"), ("Temperature", "temperature_c"),
@@ -89,7 +94,7 @@ TYPE_FIELDS = {
     "checkout": [("Status", "status"), ("Transactions Today", "transactions_today"),
                  ("Avg. Basket", "avg_basket_inr")],
     "bakery": [("Display Temperature", "temperature_c"), ("Energy Consumption", "power_w")],
-    "produce": [("Freshness", "freshness_percent"), ("Stock %", "stock_percent")],
+    "produce": [("Freshness", "freshness_percent"), ("Stock %", "stock_percent"), ("Empty Space", "gaps")],
 }
 
 # Normal temperature drift stays inside these ranges (deg C); incidents (dt_environment / store_env) can take a
@@ -164,6 +169,15 @@ def _environment():
     except ImportError:   # pasted into the Script Editor
         return None
     return dt_environment.get()
+
+
+def _shelf_gaps():
+    """Running gap detection (dt_shelf_gaps), or None."""
+    try:
+        from . import dt_shelf_gaps
+    except ImportError:   # pasted into the Script Editor
+        return None
+    return dt_shelf_gaps.get()
 
 
 def _store_lights():
@@ -320,7 +334,7 @@ class DTInfoPanels:
     def __init__(self, data_file=None):
         self._data_file = data_file or DATA_FILE
         self._running = False
-        self._t0 = time.monotonic()
+        self._t0 = dt_clock.now()
 
         self._input = None
         self._mouse = None
@@ -383,7 +397,7 @@ class DTInfoPanels:
 
     # ---------------------------------------------------------------- data
     def _load_data(self, force=False):
-        now = time.monotonic()
+        now = dt_clock.now()
         if not force and now - self._last_data_check < DATA_CHECK_S:
             return
         self._last_data_check = now
@@ -586,7 +600,7 @@ class DTInfoPanels:
         if self._last_mouse != (mx, my):
             self._needs_query = True
         self._last_mouse = (mx, my)
-        now = time.monotonic()
+        now = dt_clock.now()
         if not self._needs_query or now - self._last_query_time < 1.0 / MAX_QUERY_HZ:
             return
         self._needs_query = False
@@ -709,7 +723,7 @@ class DTInfoPanels:
                             sc.Line([0, 0, 0], [0, PANEL_LIFT * LAYOUT_SCALE, 0], color=accent, thickness=2)
                             self._draw_panel(panel, name, width, height, accent)
                 self._panels.append(panel)
-                self._apply_values(panel, time.monotonic() - self._t0)
+                self._apply_values(panel, dt_clock.now() - self._t0)
 
     # ---------------------------------------------------------------- panel drawing
     def _draw_panel(self, panel, name, width, height, accent):
@@ -799,6 +813,11 @@ class DTInfoPanels:
             v["temperature_c"] = _clamp(e["temperature_c"] + 0.4 * _wave(path + "t", t, 40), lo, hi)
         if "power_w" in e:
             v["power_w"] = max(0.0, e["power_w"] * (1 + 0.06 * _wave(path + "p", t, 30)))
+        if kind in ("shelf", "produce"):   # empty space detection (dt_shelf_gaps): (gaps, items that fit) once scanned
+            gaps = _shelf_gaps()
+            s = gaps.summary(path) if gaps is not None else None
+            if s is not None:
+                v["gaps"] = (s["count"], s["missing"])
         if kind == "light":
             if e.get("real_light"):
                 try:
@@ -836,6 +855,8 @@ class DTInfoPanels:
             return f"{value:.1f} °C"
         if key == "power_w":
             return f"{value:.0f} W"
+        if key == "gaps":
+            return f"{value[0]} spaces, ~{value[1]} items" if value[0] else "none"
         if key == "intensity":
             unit, val = value
             return f"{val:,.0f} lm" if unit == "lm" else f"{val:,.0f}"
@@ -856,6 +877,8 @@ class DTInfoPanels:
                 label.color = C_GREEN if values[key] == "OPEN" else C_MUTED
             elif key in ("stock_percent", "freshness_percent"):
                 label.color = _stock_color(values[key])
+            elif key == "gaps":
+                label.color = C_AMBER if values[key][0] else C_GREEN
             elif key == "temperature_c":
                 lo, hi = TEMP_RANGE.get(panel.entry["type"], (-50.0, 50.0))
                 label.color = C_TEXT if lo <= values[key] <= hi else C_RED
@@ -867,7 +890,7 @@ class DTInfoPanels:
             panel.bar_xf.transform = _xlate(panel.bar_left + fill_w / 2.0, panel.bar_y)
 
     def _refresh_values(self):
-        now = time.monotonic()
+        now = dt_clock.now()
         if now - self._last_value_refresh < VALUE_REFRESH_S:
             return
         self._last_value_refresh = now

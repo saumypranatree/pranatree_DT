@@ -43,3 +43,19 @@ def cameras_file() -> str:
 def store_lights_file() -> str:
     """Last store-lights dimmer level (per user, in .gitignore)."""
     return os.path.join(REPO_ROOT, "data", "store_lights.json")
+
+
+def live_heat_snapshot_file() -> str:
+    """LONG live-heat snapshot, written every 300 s (per user, in .gitignore)."""
+    return os.path.join(REPO_ROOT, "data", "live_heat_long.npz")
+
+
+def walking_man_asset() -> str:
+    """EXPERIMENT (branch experiment/animated-shoppers): low-poly animated walking man, used for one shopper."""
+    return os.path.join(REPO_ROOT, "lowpoly", "Low_Poly_Walking_Man", "scene.usdc")
+
+
+def character_asset(name="Casual"):
+    """EXPERIMENT: converted Quaternius character (scripts/convert_character.py): (walk USD, idle USD)."""
+    d = os.path.join(REPO_ROOT, "lowpoly", "characters")
+    return os.path.join(d, f"{name}.usdc"), os.path.join(d, f"{name}_Idle.usdc")

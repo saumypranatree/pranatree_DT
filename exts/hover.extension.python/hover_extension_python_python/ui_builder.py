@@ -19,7 +19,7 @@ import omni.ui as ui
 from isaacsim.gui.components.element_wrappers import CheckBox, CollapsableFrame, TextBlock
 from isaacsim.gui.components.ui_utils import get_style
 
-from . import dt_environment, dt_heatmap, dt_info_panels
+from . import dt_environment, dt_heatmap, dt_info_panels, dt_people
 
 
 class UIBuilder:
@@ -48,6 +48,15 @@ class UIBuilder:
                 )
                 self.wrapped_ui_elements.append(heat_box)
 
+                people_box = CheckBox(
+                    "People detection (CCTV views)",
+                    default_value=dt_people.is_on(),
+                    tooltip=("Person boxes (simulated detector) in the views of the 12 CCTV cameras only - never in Cam 1 / 2 / 3. "
+                             "The boxes are drawn over the video in the dashboard (Overview > Cameras); same switch as there."),
+                    on_click_fn=self._on_people_toggle,
+                )
+                self.wrapped_ui_elements.append(people_box)
+
                 # Demo: simulated incidents (same as the dashboard's "Incident" menu). Fridge incidents use the
                 # selected fridge / door, else a random one.
                 ui.Label("Simulate incident (placeholder data)", height=20)
@@ -71,6 +80,12 @@ class UIBuilder:
             dt_info_panels.start(data_file=self._data_file)
         else:
             dt_info_panels.stop()
+
+    def _on_people_toggle(self, enabled: bool):
+        if enabled and dt_people.get() is None:
+            dt_people.start(True)
+        else:
+            dt_people.set_on(enabled)
 
     def _on_heatmap_toggle(self, enabled: bool):
         if enabled:

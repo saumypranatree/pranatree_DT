@@ -36,6 +36,11 @@ exts."hover.extension.python".open_stage_on_startup = true
 # Start the info panels / the heatmap (placeholder customers) when the extension loads.
 exts."hover.extension.python".panels_autostart = true
 exts."hover.extension.python".heatmap_autostart = true
+# Live heat in the 3D twin (live_glow.py, docs/LIVE_HEATMAP_DESIGN.md): a glow under every shopper (NOW, fixed scale
+# 0..0.5 persons/m2) + a ~20 s trail, driven by the SIMULATED CCTV chain. false = only the floor heat (previous behaviour).
+# live_heat_noise: "PERFECT" (geometry only) or "REALISTIC" (all assumed noise: misses, latency, drift ...).
+exts."hover.extension.python".live_heat = true
+exts."hover.extension.python".live_heat_noise = "PERFECT"
 # Aisle ranking (footfall, sales) weights: score = w0 x visits / best aisle's visits + w1 x units sold / best aisle's
 # units (store_sim.rank_aisles). Used by the #1 / #2 / #3 badges, Store Insights and the dashboard's "Top aisles".
 exts."hover.extension.python".aisle_rank_weights = [0.5, 0.5]
@@ -85,11 +90,6 @@ exts."hover.extension.python".lamp_color_temperature = 4500.0
 # "r,g,b" (or one value for grey) in display / sRGB values 0..1 like a colour picker; products keep their colours.
 # 0.72 = neutral light grey, about as bright as the original (mint-tinted, green-striped) texture. "" = off.
 exts."hover.extension.python".shelf_color = "0.72,0.72,0.72"
-# Shelf finish 0..1 on the same materials: constant metallic / roughness instead of their texture maps (the
-# MI_Shelf01_Inst maps are about metallic 0, roughness 0.35). "" = unchanged (maps keep feeding the input).
-# Comparison renders + suggested values: digital_twin_video/previews/lookdev/README.md.
-exts."hover.extension.python".shelf_metallic = ""
-exts."hover.extension.python".shelf_roughness = ""
 # Sun (session layer /DT_SceneLook/Sun, a UsdLux DistantLight; the export has none): afternoon daylight from the
 # west-south-west. It lights the facades / car park (building shadow on the ground) and falls through the skylight
 # over the shelf block (its glass is hidden, see hide_ceiling_glass): diagonal shelf shadows on the aisle floor.
@@ -126,3 +126,10 @@ exts."hover.extension.python".env_sensor_position = ""
 # only (100 % / on = as authored); level + on/off are remembered in data/store_lights.json. Power / lumen use
 # placeholder ratings (60 W, 1200 lm per lamp; dt_data.json light_defaults) and go into Total power.
 exts."hover.extension.python".store_lights_enabled = true
+# The 12 virtual CCTV cameras (cctv_layout.CAMERAS) as real USD cameras + visible camera bodies, session layer /DT_Cctv
+# (dt_cctv.py, cctv_scene.py): 16:9, hFOV 90 deg, 4.5 m, 30 deg down. Only ONE camera renders at a time (the dashboard's
+# Cameras page switches the viewport's camera path); the others are plain prims. View cones are hidden until the
+# dashboard asks for them. cctv_body_scale enlarges the ~0.3 m housing so it is visible from the overview cameras.
+exts."hover.extension.python".cctv_cameras = true
+exts."hover.extension.python".cctv_bodies = true
+exts."hover.extension.python".cctv_body_scale = 2.0

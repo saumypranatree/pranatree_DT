@@ -28,3 +28,11 @@ logs/
 # Per-user state written by the running extension
 data/store_lights.json
 data/store_lights.json.tmp
+data/live_heat_long.npz
+data/live_heat_long.npz.tmp
+
+# Not pushed (decided 2026-12-03): the client video project, the raw low-poly model downloads and the test screen recording.
+# They stay on disk; only the git repository leaves them out.
+digital_twin_video/
+lowpoly/
+test_DT_CV.mp4

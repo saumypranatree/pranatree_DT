@@ -23,7 +23,7 @@ import time
 import carb
 import omni.usd
 
-from . import perf_monitor, store_lights
+from . import dt_clock, perf_monitor, store_lights
 from .paths import store_lights_file
 
 _GLOBAL_HANDLE = "_dt_store_lights_instance"
@@ -102,7 +102,7 @@ class DTStoreLights:
                  f"(remembered in {self._state_file})")
         self._sub = _subscribe_update(self._on_update)
         self._running = True
-        self._tick(time.monotonic())
+        self._tick(dt_clock.now())
         _log("started (store lights dimmer, lighting power history)")
 
     def stop(self):
@@ -123,7 +123,7 @@ class DTStoreLights:
 
     # ---------------------------------------------------------------- data file (same as the panels)
     def _load_data(self, force=False):
-        now = time.monotonic()
+        now = dt_clock.now()
         if not force and now - self._last_data_check < 2.0:
             return
         self._last_data_check = now
@@ -148,7 +148,7 @@ class DTStoreLights:
     def _on_update(self, *_):
         if not self._running:
             return
-        now = time.monotonic()
+        now = dt_clock.now()
         if now - self._last_tick < TICK_S:
             return
         self._last_tick = now
@@ -207,7 +207,7 @@ class DTStoreLights:
 
     def set_level(self, value):
         level = self.model.set_level(value)
-        self._save_due = time.monotonic() + SAVE_DELAY_S
+        self._save_due = dt_clock.now() + SAVE_DELAY_S
         stage = omni.usd.get_context().get_stage()
         if stage is not None and self._originals:
             store_lights.apply_level(stage, self._originals, level)
@@ -244,7 +244,7 @@ class DTStoreLights:
         """Power of every fixture except lights (the same live values the panels and the dashboard show)."""
         from . import dt_info_panels
 
-        now = time.monotonic() if now is None else now
+        now = dt_clock.now() if now is None else now
         panels = _instance(dt_info_panels)
         total = 0.0
         for path, e in self._objects.items():
@@ -263,7 +263,7 @@ class DTStoreLights:
         return total
 
     def state(self, with_history=False):
-        return self.model.state(time.monotonic(), with_history=with_history)
+        return self.model.state(dt_clock.now(), with_history=with_history)
 
     def outdoor_state(self):
         return self.outdoor.state()

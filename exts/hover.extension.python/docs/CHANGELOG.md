@@ -1,5 +1,40 @@
 # Changelog
 
+## [Unreleased]
+### Added
+- The 12 virtual CCTV cameras as REAL USD cameras (`dt_cctv.py`, pure geometry in `cctv_scene.py`, `tests/test_cctv_scene.py`
+  18 tests): `/DT_Cctv/C1..C12` in the SESSION layer, built once (removed on stop), `UsdGeom.Camera` 16:9, hFOV 90 deg
+  (focal 18 mm / aperture 36 mm), pose from `cctv_layout.CAMERAS`. Each has a visible body (dark housing, lens cylinder,
+  red status light, vertical mount pole + ceiling plate; `cctv_body_scale` 2.0 so it is visible from the overview cameras)
+  and a wireframe VIEW CONE (thin bars to 18 m / the floor) hidden until the dashboard asks. Only ONE camera renders at a
+  time: `cctv_view` just sets the viewport's camera path (like Camera 1/2/3) and remembers the previous one; inactive
+  cameras are plain prims. Settings `cctv_cameras` (true), `cctv_bodies` (true), `cctv_body_scale` (2.0). Not yet seen in
+  Isaac Sim.
+- Dashboard contract: commands `cctv_view` / `cctv_cones` / `cctv_bodies`, state block `cctv` (optional). Dashboard page
+  Overview > Cameras (`#/overview/cameras`): camera list with status, floor plan with coverage, click to look through a
+  camera, "Back" action. `scripts/gen_cctv_dashboard_data.py` writes the static copy used by `?demo`.
+- Live NOW glow + ~20 s trail in the 3D twin (design doc phase P4, simulated CCTV chain, PERFECT noise by default). A soft
+  glow under every shopper (colour on a FIXED 0..0.5 persons/m2 scale from `LiveHeat.now`, not percentile-normalised) and
+  8 fading ghost discs along the reported path. Session layer only (`/DT_Heatmap/Live`), prims + 14 tiny shared dynamic
+  textures created once, afterwards only translate / visibility change in one `Sdf.ChangeBlock`; the floor heat texture
+  and `HEAT_REDRAW_S = 2.0` are unchanged. Settings `live_heat` (default true; false = previous behaviour) and
+  `live_heat_noise` (PERFECT | REALISTIC); "Live" switch in Store Insights; label "Live: shoppers now + trail ~20 s
+  (simulated); floor heat: last ~3 min". An exception disables only the live layer (logged once). `[perf]` timers
+  `hm.live`, `hm.live.chain`, `hm.live.draw`. Not yet seen in Isaac Sim.
+- `live_glow.py` (pure, `tests/test_live_glow.py`, 17 tests), `scripts/preview_live_glow.py`,
+  docs/live_heat_before_after/p4_now_trail_preview.png (offline preview, not Isaac Sim).
+### Changed
+- `cctv_*.py` / `live_heat.py` imports work inside the Kit package (relative with top-level fallback).
+- Live floor heat: `store_sim.HEAT_HALF_LIFE_S` 1800 -> 90 (simulated seconds; ~25 % left after 3 min, ~6 % after 6
+  min; 120 is the fallback if 90 flickers), so heat builds under shoppers and fades after they leave. The heat
+  texture is redrawn every 2 s (`dt_heatmap.HEAT_REDRAW_S` 10 -> 2; not yet measured in Isaac Sim, watch the `[perf]`
+  `hm.heat.upload` timer, fallback 3-5 s). `PREWARM_S` stays 3600 so cumulative KPIs stay accurate. Dashboard unchanged.
+- `store_sim.heat_image(..., prev_ref=, return_ref=)`: the 97th-percentile colour scale is smoothed across redraws
+  (`HEAT_REF_KEEP = 0.8` EMA) so colours do not pump; defaults unchanged.
+- Store Insights: label "Live heat - last ~N min, simulated data" (N from the half-life).
+- Tests: decay after one half-life, heat gone after 5 min, queued customer cell stays hot, ref smoothing.
+- docs/live_heat_before_after/: offline before/after preview renders.
+
 ## [1.18.0] - 2026-10-21
 ### Added
 - Low-stock red frame in 3D: every shelf / produce stand whose live `stock_percent` (the info panels' value, drift

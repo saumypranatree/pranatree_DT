@@ -40,8 +40,8 @@ from isaacsim.gui.components.element_wrappers import ScrollingWindow
 from isaacsim.gui.components.menu import MenuItemDescription
 from omni.kit.menu.utils import add_menu_items, remove_menu_items
 
-from . import (dt_environment, dt_heatmap, dt_info_panels, dt_store_lights, paths, perf_monitor, scene_look, store_lights,
-               store_sim, twin_bridge)
+from . import (cctv_scene, dt_cctv, dt_environment, dt_heatmap, dt_info_panels, dt_people, dt_shelf_gaps, dt_store_lights,
+               paths, perf_monitor, scene_look, store_lights, store_sim, twin_bridge)
 from .global_variables import EXTENSION_DESCRIPTION, EXTENSION_TITLE
 from .ui_builder import UIBuilder
 
@@ -120,9 +120,6 @@ class Extension(omni.ext.IExt):
         self._sky_background = scene_look.sky_background(_setting(ext_id, "sky_background", "black"))
         self._lamp_kelvin = scene_look.lamp_temperature(_setting(ext_id, "lamp_color_temperature", 0))
         self._shelf_rgb = scene_look.shelf_color(_setting(ext_id, "shelf_color", ""))
-        # Shelf finish (constant metallic / roughness instead of the texture maps); "" = unchanged
-        self._shelf_metallic = scene_look.shelf_scalar(_setting(ext_id, "shelf_metallic", ""))
-        self._shelf_roughness = scene_look.shelf_scalar(_setting(ext_id, "shelf_roughness", ""))
         self._look_touched = []
         self._look_props = []        # [(paths, property names)] removed again on shutdown (scene_look.clear_properties)
         self._saved_bg_color = None  # /rtx/background/source/color before we set it black
@@ -145,6 +142,8 @@ class Extension(omni.ext.IExt):
         # Main functionality starts immediately
         if _setting(ext_id, "panels_autostart", True):
             dt_info_panels.start(data_file=self._data_file)
+        dt_heatmap.LIVE_HEAT = _flag(_setting(ext_id, "live_heat", True))
+        dt_heatmap.LIVE_NOISE = str(_setting(ext_id, "live_heat_noise", "PERFECT") or "PERFECT").upper()
         if _setting(ext_id, "heatmap_autostart", False):
             dt_heatmap.start(data_file=self._data_file)
         # Simulated store environment (air temperature / humidity / CO2) + fixture temperature incidents
@@ -156,6 +155,18 @@ class Extension(omni.ext.IExt):
         # Store lights dimmer (indoor USD lamps + light grid, outdoor on/off, session layer) -> lighting power / lumen + power history
         if _flag(_setting(ext_id, "store_lights_enabled", True)):
             dt_store_lights.start(self._data_file)
+
+        # The 12 virtual CCTV cameras as real USD cameras + visible camera bodies (session layer /DT_Cctv, dt_cctv.py)
+        if _flag(_setting(ext_id, "cctv_cameras", True)):
+            dt_cctv.BODY_SCALE = float(_setting(ext_id, "cctv_body_scale", cctv_scene.BODY_SCALE))
+            dt_cctv.SHOW_BODIES = _flag(_setting(ext_id, "cctv_bodies", True))
+            dt_cctv.start()
+
+        # People detection in the CCTV camera views (2D boxes over the video, only through the 12 CCTV cameras; dt_people.py)
+        dt_people.start(_flag(_setting(ext_id, "people_detection", True)))
+
+        # Empty-shelf gap detection (switched on by the dashboard button; nothing is scanned or drawn until then)
+        dt_shelf_gaps.start(self._data_file)
 
         # Dashboard bridge (twin_bridge.py): TwinState out / commands in over the stream's custom messages.
         # "auto" = on when streaming (stream_layout).
@@ -217,6 +228,9 @@ class Extension(omni.ext.IExt):
             carb.settings.get_settings().set(SHADOWS_SETTING, self._saved_shadows)
             self._saved_shadows = None
         dt_store_lights.stop()      # removes the dimmer's session-layer overrides
+        dt_people.stop()
+        dt_shelf_gaps.stop()        # removes /DT_Gaps
+        dt_cctv.stop()              # viewport back to its previous camera, removes /DT_Cctv
         dt_environment.stop()
         dt_heatmap.stop()
         dt_info_panels.stop()
@@ -391,15 +405,6 @@ class Extension(omni.ext.IExt):
                               f"on {len(shaders)} shelf materials (session layer)")
         except Exception as exc:
             carb.log_error(f"[{EXTENSION_TITLE}] shelf colour: {exc}")
-        try:
-            if self._shelf_metallic is not None or self._shelf_roughness is not None:
-                shaders, names = scene_look.set_shelf_finish(stage, scene_look.shelf_surface_shaders(stage),
-                                                             self._shelf_metallic, self._shelf_roughness)
-                self._look_props.append((shaders, names))
-                carb.log_warn(f"[{EXTENSION_TITLE}] shelf finish metallic {self._shelf_metallic} roughness "
-                              f"{self._shelf_roughness} on {len(shaders)} shelf materials (session layer)")
-        except Exception as exc:
-            carb.log_error(f"[{EXTENSION_TITLE}] shelf finish: {exc}")
 
     # ---------------------------------------------------------------- window
     def _menu_callback(self):

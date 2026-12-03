@@ -96,7 +96,7 @@ class BuildStateTest(unittest.TestCase):
     def test_camera_layers_perf(self):
         self.assertEqual(self.state["camera"], {"current": "Camera 2", "moving": False})
         self.assertEqual(self.state["layers"], {"heatmap": True, "customers": False, "aisles": True,
-                                                "in_scene": True, "glow": 150.0})
+                                                "trail": False, "in_scene": True, "glow": 150.0})
         self.assertEqual(self.state["perf"], {"render_fps": 58.0, "longest_stall_ms": 22.0, "profile": "fast"})
 
     def test_fixtures(self):
@@ -165,6 +165,98 @@ class CommandTest(unittest.TestCase):
         for cmd in bad:
             with self.assertRaises(ValueError, msg=repr(cmd)):
                 tb.validate_command(cmd)
+
+
+class DayCommandTest(unittest.TestCase):
+    def test_day_time_and_play(self):
+        v = tb.validate_command
+        self.assertEqual(v({"cmd": "day_time", "hour": 18}), {"cmd": "day_time", "hour": 18.0})
+        self.assertEqual(v({"cmd": "day_play", "on": False}), {"cmd": "day_play", "on": False})
+        for bad in ({"cmd": "day_time", "hour": "6"}, {"cmd": "day_time", "hour": -1}, {"cmd": "day_time", "hour": 25},
+                    {"cmd": "day_time", "hour": True}, {"cmd": "day_time", "hour": float("nan")},
+                    {"cmd": "day_play", "on": "yes"}, {"cmd": "day_play"}):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                v(bad)
+
+    def test_state_carries_the_day_block(self):
+        day = {"hour": 12.0, "label": "12:00 PM", "playing": True, "start_h": 6.0, "end_h": 23.0, "people": 24}
+        state = tb.build_state(None, [], {}, {}, "usd", 0.0, None, False, {}, {}, day=day)
+        self.assertEqual(state["day"], day)
+        self.assertNotIn("day", tb.build_state(None, [], {}, {}, "usd", 0.0, None, False, {}, {}))
+
+
+class PeopleDetectionTest(unittest.TestCase):
+    def test_command(self):
+        v = tb.validate_command
+        self.assertEqual(v({"cmd": "people_detection", "on": True}), {"cmd": "people_detection", "on": True})
+        self.assertEqual(v({"cmd": "people_detection", "on": False}), {"cmd": "people_detection", "on": False})
+        for bad in ({"cmd": "people_detection"}, {"cmd": "people_detection", "on": 1}, {"cmd": "people_detection", "on": "yes"}):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                v(bad)
+
+    def test_state_block_is_small_and_optional(self):
+        people = {"on": True, "camera": "C3", "count": 7}
+        state = tb.build_state(None, [], {}, {}, "usd", 0.0, None, False, {}, {}, people=people)
+        self.assertEqual(state["people"], people)
+        self.assertNotIn("people", tb.build_state(None, [], {}, {}, "usd", 0.0, None, False, {}, {}))
+
+    def test_detections_message_fits_in_one_message(self):
+        # 60 people (the maximum) in one camera view: a ~10 Hz message must stay far below the single-message limit
+        msg = {"seq": 12345, "camera": "C12", "t": 1234.56,
+               "people": [{"id": 1000 + k, "x": 0.123456, "y": 0.654321, "w": 0.0412, "h": 0.1234, "occ": k % 5 == 0, "d": 12.3}
+                          for k in range(60)]}
+        self.assertEqual(len(tb.encode(tb.EV_DETECTIONS, msg)), 1)
+        env = tb.unwrap(tb.encode(tb.EV_DETECTIONS, msg)[0])
+        self.assertEqual(env["event_type"], "dtDetections")
+        self.assertEqual(env["payload"]["people"][3]["id"], 1003)
+
+
+class GapCommandTest(unittest.TestCase):
+    def test_gap_detection_command(self):
+        v = tb.validate_command
+        self.assertEqual(v({"cmd": "gap_detection", "on": True}), {"cmd": "gap_detection", "on": True})
+        self.assertEqual(v({"cmd": "gap_detection", "on": False}), {"cmd": "gap_detection", "on": False})
+        for bad in ({"cmd": "gap_detection"}, {"cmd": "gap_detection", "on": 1}, {"cmd": "gap_detection", "on": "yes"}):
+            with self.assertRaises(ValueError, msg=str(bad)):
+                v(bad)
+
+    def test_state_carries_the_gaps_block(self):
+        gaps = {"on": True, "shelves": {"/Root/SM_Shelf_4B": {"count": 2, "missing": 5, "row_empty": 0}},
+                "total": {"gaps": 2, "missing": 5, "shelves": 1}}
+        state = tb.build_state(None, [], {}, {}, "usd", 0.0, None, False, {}, {}, gaps=gaps)
+        self.assertEqual(state["gaps"], gaps)
+        self.assertNotIn("gaps", tb.build_state(None, [], {}, {}, "usd", 0.0, None, False, {}, {}))
+
+
+class CctvCommandTest(unittest.TestCase):
+    def test_cctv_view(self):
+        v = tb.validate_command
+        self.assertEqual(v({"cmd": "cctv_view", "camera": "C3 north-west wall"}), {"cmd": "cctv_view", "camera": "C3"})
+        self.assertEqual(v({"cmd": "cctv_view", "camera": "C12"}), {"cmd": "cctv_view", "camera": "C12"})
+        self.assertEqual(v({"cmd": "cctv_view", "camera": None}), {"cmd": "cctv_view", "camera": None})
+        self.assertEqual(v({"cmd": "cctv_view"}), {"cmd": "cctv_view", "camera": None})
+        for bad in ("C13", "", 3, "/Root/x", "c3"):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                v({"cmd": "cctv_view", "camera": bad})
+
+    def test_cctv_switches(self):
+        v = tb.validate_command
+        for name in ("cctv_cones", "cctv_bodies"):
+            self.assertEqual(v({"cmd": name, "on": True}), {"cmd": name, "on": True})
+            for bad in ("yes", 1, None):
+                with self.assertRaises(ValueError):
+                    v({"cmd": name, "on": bad})
+            with self.assertRaises(ValueError):
+                v({"cmd": name})
+
+    def test_state_block_is_passed_through_and_small(self):
+        import cctv_scene
+        cams = [dict(r, status="simulated") for r in cctv_scene.camera_records()]
+        cctv = {"active": None, "cones": False, "bodies": True, "range_m": 18.0, "cameras": cams}
+        state = tb.build_state(None, [], OBJECTS, {}, "usd", 0.0, None, False, {}, {}, cctv=cctv)
+        self.assertEqual(state["cctv"], cctv)
+        self.assertNotIn("cctv", tb.build_state(None, [], OBJECTS, {}, "usd", 0.0, None, False, {}, {}))
+        self.assertLess(len(tb.encode(tb.EV_STATE, state)[0]), 20000)
 
 
 class CameraAndDimmerCommandTest(unittest.TestCase):

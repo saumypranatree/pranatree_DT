@@ -25,7 +25,7 @@ import carb
 import omni.usd
 from pxr import Gf, Sdf, Usd, UsdGeom, UsdShade, Vt
 
-from . import perf_monitor, store_env
+from . import dt_clock, perf_monitor, store_env
 
 _GLOBAL_HANDLE = "_dt_environment_instance"
 SESSION_ROOT = "/DT_Environment"
@@ -102,7 +102,7 @@ class DTEnvironment:
     # ---------------------------------------------------------------- lifecycle
     def start(self):
         self._load_data(force=True)
-        self.model.update(time.monotonic())
+        self.model.update(dt_clock.now())
         self._sub = _subscribe_update(self._on_update)
         self._running = True
         _log("started (simulated air temperature / humidity / CO2, fixture temperature incidents)")
@@ -116,7 +116,7 @@ class DTEnvironment:
 
     # ---------------------------------------------------------------- data file (same as the panels)
     def _load_data(self, force=False):
-        now = time.monotonic()
+        now = dt_clock.now()
         if not force and now - self._last_data_check < 2.0:
             return
         self._last_data_check = now
@@ -140,7 +140,7 @@ class DTEnvironment:
     def _on_update(self, *_):
         if not self._running:
             return
-        now = time.monotonic()
+        now = dt_clock.now()
         if now - self._last_tick < TICK_S:
             return
         self._last_tick = now
@@ -185,7 +185,7 @@ class DTEnvironment:
     def apply_live(self, path, entry, values, now=None):
         """Add the incident offsets to live values (as dt_info_panels._live_values returns them): temperature
         (+ cooling failure / open door / AC for bakery) and door status (doors opened by an incident)."""
-        now = time.monotonic() if now is None else now
+        now = dt_clock.now() if now is None else now
         if "temperature_c" in values and values["temperature_c"] is not None:
             values["temperature_c"] = values["temperature_c"] + self.model.fixture_offset(path, entry.get("type"), now)
         if "door_status" in values:
@@ -229,13 +229,13 @@ class DTEnvironment:
         return store_env.low_stock_paths(self._objects, lambda p, e: self.fixture_stock(p, e, now))
 
     def state(self, with_history=False):
-        return self.model.state(time.monotonic(), with_history=with_history)
+        return self.model.state(dt_clock.now(), with_history=with_history)
 
     def trigger(self, kind, target=None):
         p = (target or "").rstrip("/")
         while p and p not in self._objects:     # a picked sub-mesh -> its fixture
             p = p.rsplit("/", 1)[0]
-        inc = self.model.trigger(time.monotonic(), kind, p or None)
+        inc = self.model.trigger(dt_clock.now(), kind, p or None)
         if inc is None:
             _log(f"incident {kind} ({target}) not started: no fitting fixture")
         else:

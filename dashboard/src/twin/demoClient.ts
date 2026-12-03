@@ -10,6 +10,9 @@ import type { TwinClient, Unsubscribe } from './TwinClient';
 import { AISLE_RANK_WEIGHTS, ALERTS, LIGHT_LIMITS } from './types';
 import { EnvSim } from './envSim';
 import { LightsSim, OutdoorSim } from './lightsSim';
+import { DAY_END_H, DAY_START_H, HOUR_REAL_S, MAX_SHOPPERS, formatHour, targetShoppers } from './daySim';
+import { demoGaps } from './gapsDemo';
+import { CCTV_CAMERAS, CCTV_PLAN_BOUNDS_M, CCTV_RANGE_M } from '../data/cctvCameras';
 import type {
   TwinLighting,
   AisleStat, CheckoutStat, DtData, FixtureLive, TwinCommand, TwinSelection, TwinState, TwinStatus,
@@ -86,9 +89,16 @@ export class DemoClient implements TwinClient {
   private sales = new Map<string, number>();
   private visitsTotal = 0;
   private customers = 30;
+  private dayHour = DAY_START_H;     // simulated store day (same model as store_day.py)
+  private dayPlaying = true;
   private camera: TwinState['camera'] = { current: 'Camera 1', moving: false };
+  // CCTV cameras: the plan + list only; there is no Isaac Sim to switch the stream, so the active camera stays null
+  private cctvCones = false;
+  private cctvBodies = true;
+  private gapsOn = false;               // empty-shelf gap detection
+  private selectedPath: string | null = null;
   private moveTicks = 0;
-  private layers: TwinState['layers'] = { heatmap: true, customers: true, aisles: false, in_scene: true, glow: 400, roof: false };
+  private layers: TwinState['layers'] = { heatmap: true, trail: true, customers: true, aisles: false, in_scene: true, glow: 400, roof: false };
   private lighting: TwinLighting = { sun: true, intensity: 3500, elevation_deg: 40, azimuth_deg: 240, shadows: true };
   private lastState: TwinState | null = null;
   private env: EnvSim | null = null;
@@ -137,6 +147,10 @@ export class DemoClient implements TwinClient {
     return () => this.selCbs.delete(cb);
   }
 
+  onDetections(): Unsubscribe {
+    return () => {};     // no video in ?demo: nothing to draw boxes on
+  }
+
   onStatus(cb: (status: TwinStatus, detail?: string) => void): Unsubscribe {
     this.statusCbs.add(cb);
     return () => this.statusCbs.delete(cb);
@@ -148,6 +162,7 @@ export class DemoClient implements TwinClient {
       case 'select': {
         const path = command.path;
         const type = path ? this.fixtures.get(path)?.live.type ?? null : null;
+        this.selectedPath = path;
         if (command.cmd === 'focus') { this.camera = { current: null, moving: true }; this.moveTicks = 2; }
         // the twin answers asynchronously after its camera glide / pick
         window.setTimeout(() => this.selCbs.forEach((cb) => cb({ path, type })), 250);
@@ -193,6 +208,24 @@ export class DemoClient implements TwinClient {
       case 'incident':
         this.env?.trigger(this.tick, command.kind, command.target ?? null);
         break;
+      case 'day_time':
+        this.dayHour = clamp(command.hour, DAY_START_H, DAY_END_H);
+        this.customers = targetShoppers(this.dayHour);
+        break;
+      case 'day_play':
+        this.dayPlaying = command.on;
+        break;
+      case 'gap_detection':
+        this.gapsOn = command.on;
+        break;
+      case 'cctv_cones':
+        this.cctvCones = command.on;
+        break;
+      case 'cctv_bodies':
+        this.cctvBodies = command.on;
+        break;
+      case 'cctv_view':
+        break;   // no video in ?demo: nothing to switch
     }
   }
 
@@ -304,7 +337,12 @@ export class DemoClient implements TwinClient {
     }
 
     // customers + zones
-    this.customers = clamp(Math.round(this.customers + (r() - 0.5) * 3 + (30 - this.customers) * 0.2), 22, 38);
+    if (this.dayPlaying) {
+      this.dayHour += TICK_MS / 1000 / HOUR_REAL_S;
+      if (this.dayHour > DAY_END_H) this.dayHour = DAY_START_H;
+    }
+    const want = targetShoppers(this.dayHour);
+    this.customers = clamp(this.customers + Math.sign(want - this.customers) * Math.min(Math.abs(want - this.customers), 2), 0, MAX_SHOPPERS);
     env.customers = this.customers;
     env.update(t);
     this.zoneRates = this.zoneRates.map((v, i) => clamp(v + (r() - 0.5) * 6 + (ZONES[i].rate - v) * 0.1, 5, 400));
@@ -375,6 +413,15 @@ export class DemoClient implements TwinClient {
       environment: this.envState(),
       store_lights: this.lightsState(),
       outdoor_lights: this.outdoor.state(),
+      day: {
+        hour: Math.round(this.dayHour * 1000) / 1000, label: formatHour(this.dayHour), playing: this.dayPlaying,
+        start_h: DAY_START_H, end_h: DAY_END_H, people: this.customers, figures: Math.min(40, this.customers), discs: 0,
+      },
+      gaps: demoGaps(this.gapsOn, this.selectedPath),
+      cctv: {
+        active: null, cones: this.cctvCones, bodies: this.cctvBodies, range_m: CCTV_RANGE_M,
+        cameras: CCTV_CAMERAS.map((c) => ({ ...c })), bounds_m: [...CCTV_PLAN_BOUNDS_M],
+      },
     };
   }
 

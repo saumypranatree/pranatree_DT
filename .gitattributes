@@ -1,0 +1,14 @@
+# Git LFS: media of the client video (branch video/client-demo). Frame sequences and ProRes are not committed.
+digital_twin_video/assets/**/*.mp4 filter=lfs diff=lfs merge=lfs -text
+digital_twin_video/assets/**/*.mov filter=lfs diff=lfs merge=lfs -text
+digital_twin_video/assets/**/*.wav filter=lfs diff=lfs merge=lfs -text
+digital_twin_video/assets/**/*.flac filter=lfs diff=lfs merge=lfs -text
+digital_twin_video/assets/**/*.mp3 filter=lfs diff=lfs merge=lfs -text
+digital_twin_video/assets/**/*.png filter=lfs diff=lfs merge=lfs -text
+digital_twin_video/assets/**/*.jpg filter=lfs diff=lfs merge=lfs -text
+digital_twin_video/assets/**/*.svg filter=lfs diff=lfs merge=lfs -text
+digital_twin_video/exports/** filter=lfs diff=lfs merge=lfs -text
+digital_twin_video/previews/**/*.mp4 filter=lfs diff=lfs merge=lfs -text
+digital_twin_video/previews/**/*.png filter=lfs diff=lfs merge=lfs -text
+# Phase 9: pre-processed intermediates + music bed referenced by the Kdenlive project (12_editable_project/)
+digital_twin_video/editing/clips/** filter=lfs diff=lfs merge=lfs -text

@@ -15,10 +15,6 @@ Everything is authored in the SESSION layer and removed again by clear(): the us
       blackbody colour to luminance 1, so brightness and the store-lights dimmer's intensity are untouched).
     * set_shelf_color: constant diffuse colour on the shelf bodies' UsdPreviewSurface (its base-colour texture
       disconnected in the session layer; roughness / metallic / normal maps kept). Products are separate prims.
-    * set_shelf_finish: optional constant metallic / roughness on the same shaders (their metallic / roughness
-      texture connections replaced the same way; each one only when set). Normal map kept.
-    * session_snapshot / session_restore: remember and put back exactly the session-layer opinions of some
-      properties (video capture: a shot's shelf look is undone afterwards).
     * clear_properties: remove exactly the properties above again (never the dimmer's inputs:intensity).
 See docs/LOOK_DEV.md for the values and where each attribute name was verified.
 """
@@ -347,88 +343,6 @@ def set_shelf_color(stage, shader_paths, linear_rgb):
             attr.Set(Gf.Vec3f(*linear_rgb))
             done.append(path)
     return done
-
-
-SHELF_METALLIC_PROP = "inputs:metallic"      # MI_Shelf01_Inst: from ..._Metallic.png (.r; mean 0.03, mostly 0)
-SHELF_ROUGHNESS_PROP = "inputs:roughness"    # MI_Shelf01_Inst: from ..._Roughness.png (.r; median 0.35)
-SHELF_FINISH_PROPS = (SHELF_METALLIC_PROP, SHELF_ROUGHNESS_PROP)
-
-
-def shelf_scalar(value):
-    """Setting shelf_metallic / shelf_roughness "0..1" -> float clamped to [0, 1], or None ("" / bad = unchanged,
-    the texture keeps feeding the input)."""
-    if value is None or isinstance(value, bool) or (isinstance(value, str) and not value.strip()):
-        return None
-    try:
-        v = float(value)
-    except (TypeError, ValueError):
-        return None
-    return max(0.0, min(1.0, v)) if math.isfinite(v) else None
-
-
-def set_shelf_finish(stage, shader_paths, metallic=None, roughness=None):
-    """Session layer: constant metallic and / or roughness (None = leave that input alone) on the shaders, the
-    texture connection replaced by an explicit empty connection list (as set_shelf_color). Returns
-    (paths changed, property names authored)."""
-    vals = [(n, float(v)) for n, v in (("metallic", metallic), ("roughness", roughness)) if v is not None]
-    if not vals:
-        return [], []
-    done = []
-    with _session(stage):
-        for path in shader_paths:
-            shader = UsdShade.Shader(stage.GetPrimAtPath(path))
-            if not shader:
-                continue
-            for name, v in vals:
-                inp = shader.GetInput(name) or shader.CreateInput(name, Sdf.ValueTypeNames.Float)
-                attr = inp.GetAttr()
-                attr.SetConnections([])
-                attr.Set(v)
-            done.append(path)
-    return done, ["inputs:" + n for n, _ in vals]
-
-
-def session_snapshot(stage, paths, names):
-    """The session layer's own opinions on properties `names` of prims `paths`: {(path, name): None (no spec) or
-    {"default": value or None, "connections": [paths] or None (no connection list authored)}}."""
-    layer = stage.GetSessionLayer()
-    snap = {}
-    for path in paths:
-        for name in names:
-            spec = layer.GetAttributeAtPath(Sdf.Path(path).AppendProperty(name))
-            if spec is None:
-                snap[(path, name)] = None
-                continue
-            snap[(path, name)] = {
-                "default": spec.default if spec.HasDefaultValue() else None,
-                "connections": list(spec.connectionPathList.explicitItems) if spec.HasInfo("connectionPaths") else None,
-            }
-    return snap
-
-
-def session_restore(stage, snapshot):
-    """Put the session layer back to `snapshot` (session_snapshot): properties that had no session spec are removed
-    (empty overs dropped, see clear_properties), the others get their default value / connection list back."""
-    layer = stage.GetSessionLayer()
-    remove = {}
-    with Sdf.ChangeBlock():
-        for (path, name), old in snapshot.items():
-            if old is None:
-                remove.setdefault(path, []).append(name)
-                continue
-            spec = layer.GetAttributeAtPath(Sdf.Path(path).AppendProperty(name))
-            if spec is None:
-                continue        # the snapshot had one; recreating a typed spec here is not needed by any caller
-            if old["connections"] is None:
-                spec.ClearInfo("connectionPaths")
-            else:
-                spec.connectionPathList.explicitItems = old["connections"]
-            if old["default"] is None:
-                spec.ClearDefaultValue()
-            else:
-                spec.default = old["default"]
-    for path, names in remove.items():
-        clear_properties(stage, [path], names)
 
 
 def clear_properties(stage, paths, names):

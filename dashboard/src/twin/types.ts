@@ -78,7 +78,7 @@ export interface TwinState {
   fixtures: Record<string, FixtureLive>;   // keyed by prim path
   camera: { current: string | null; moving: boolean };
   /** roof: the store's glass ceiling shown (missing from extensions before 1.14). */
-  layers: { heatmap: boolean; customers: boolean; aisles: boolean; in_scene: boolean; glow: number; roof?: boolean };
+  layers: { heatmap: boolean; trail?: boolean; customers: boolean; aisles: boolean; in_scene: boolean; glow: number; roof?: boolean };
   perf: { render_fps: number | null; longest_stall_ms: number | null; profile: string };
   /** Daylight + shadows (twin_bridge >= 1.13; missing from older extensions). */
   lighting?: TwinLighting;
@@ -90,7 +90,93 @@ export interface TwinState {
   outdoor_lights?: TwinOutdoorLights;
   /** Store-wide air readings + running incidents (extension >= 1.15; SIMULATED until real sensors exist). */
   environment?: TwinEnvironment;
+  /** The 12 virtual CCTV cameras as real USD cameras in the twin (extension >= 1.19; missing from older twins). */
+  cctv?: TwinCctv;
+  /** Simulated store day (extension >= 1.20; missing from older twins): time of day 6 AM .. 11 PM, plays in 3 minutes.
+   *  The hour drives the number of shoppers in the store and the static heat (about the last store hour). */
+  day?: TwinDay;
+  /** Empty-shelf gap detection (extension >= 1.21; missing from older twins). */
+  gaps?: TwinGaps;
+  /** People detection in the CCTV camera views (extension >= 1.22; missing from older twins). */
+  people?: TwinPeople;
 }
+
+export interface TwinDay {
+  hour: number;          // 6.0 .. 23.0
+  label: string;         // '6:00 AM'
+  playing: boolean;
+  start_h: number;
+  end_h: number;
+  people: number;        // shoppers in the store now
+  discs?: number;        // of them drawn as discs (0 when only the animated people are drawn)
+  figures?: number;      // of them drawn as animated people (the rest are discs); experiment branch, missing otherwise
+}
+
+/** online / degraded / offline = the simulated CCTV chain's Fusion.camera_state (live / holding+fading / offline);
+ *  simulated = the twin has no chain running (cameras still exist as USD cameras); demo = ?demo, no Isaac Sim. */
+export type CctvStatus = 'online' | 'degraded' | 'offline' | 'simulated' | 'demo';
+
+/** One virtual CCTV camera (cctv_layout.CAMERAS). Store frame: metres, X east / Y north, Z up. yaw = compass direction
+ *  of the optical axis seen from above, counter-clockwise from +X; pitch = degrees down. */
+export interface CctvCamera {
+  id: string;                    // 'C3' = prim /DT_Cctv/C3
+  name: string;                  // 'C3 north-west wall'
+  x_m: number; y_m: number; height_m: number;
+  yaw_deg: number; pitch_deg: number; hfov_deg: number;
+  status: CctvStatus;
+  /** View cone seen from above: closed floor / max-range outline [x_m, y_m][] (what the 3D cone covers). */
+  cone: [number, number][];
+}
+
+export interface TwinCctv {
+  active: string | null;         // id of the camera the stream shows now (null = a normal camera)
+  cones: boolean;                // view cones shown in the 3D twin
+  bodies: boolean;               // camera bodies shown in the 3D twin (default true)
+  range_m: number;               // cone length (cctv_layout.MAX_RANGE_M)
+  cameras: CctvCamera[];
+  /** Grid extent [x0, y0, x1, y1] metres of the store (walkable-grid bounds) - the plan frame. */
+  bounds_m?: [number, number, number, number];
+}
+
+/** One empty stretch on a shelf board (empty-shelf gap detection, shelf_gaps.py). */
+export interface TwinGapItem {
+  id: number;
+  side: number;                     // 0 / 1 = the two faces of a gondola
+  row: number;                      // 1 = bottom board
+  kind: 'gap' | 'row_empty';
+  length_cm: number;
+  items: number;                    // how many items fit (one per facing along the front)
+  product: string;                  // type of the neighbouring products ('' unknown)
+  basis: 'row' | 'shelf';           // item width measured on the row or taken from the whole shelf
+}
+/** One 2D bounding box of an empty space in the image of the camera that was inspected (like a detector's output):
+ *  x / y / w / h are fractions of the rendered frame, (0, 0) = top-left. */
+export interface TwinGapBox {
+  shelf: string; id: number; x: number; y: number; w: number; h: number;
+  kind: 'gap' | 'row_empty'; items: number; product: string; row: number; length_cm: number;
+}
+export interface TwinGapShelf { count: number; missing: number; row_empty: number; gaps?: TwinGapItem[]; }
+/** Empty space detection (extension >= 1.21; SIMULATED from the stage geometry; command name gap_detection). 2D boxes of the
+ *  empty spaces are drawn over the video, for the camera view that was inspected. */
+export interface TwinGaps {
+  on: boolean;
+  shelves?: Record<string, TwinGapShelf>;                // per shelf path (no gap list)
+  total?: { gaps: number; missing: number; shelves: number };
+  skipped?: string[];                                    // shelves of another type, not scanned
+  selected?: TwinGapShelf & { path: string };            // gap list of the selected shelf
+  /** The camera view that was inspected when the switch was pressed (pending = waiting for the camera to stand still). The
+   *  boxes belong to the ONE shelf the camera was sent to; when the camera moves the twin switches the detection off. */
+  view?: { inspected: boolean; pending?: boolean; visible: boolean; camera: string | null; shelf?: string | null; boxes: TwinGapBox[] };
+}
+
+/** One detected person in the image of the CCTV camera the stream shows (people detection, SIMULATED): x / y / w / h are
+ *  fractions of the rendered frame, (0, 0) = top-left. occ = body partly hidden by a fixture, d = distance to the camera (m). */
+export interface PersonBox { id: number; x: number; y: number; w: number; h: number; occ: boolean; d: number; }
+/** Twin -> web, ~10 x per second ("dtDetections"). camera = id of the CCTV camera ('C3') the boxes belong to, null = the stream does
+ *  not show a CCTV camera (no detections). The list is the COMPLETE current set: a person that is not in it is not detected. */
+export interface DetectionsMsg { seq: number; camera: string | null; t: number; people: PersonBox[]; }
+/** People detection state (extension >= 1.22): switch, the camera the last detections belong to, how many people it found. */
+export interface TwinPeople { on: boolean; camera: string | null; count: number; }
 
 export type CameraName = 'Camera 1' | 'Camera 2' | 'Camera 3';
 
@@ -173,12 +259,20 @@ export type TwinCommand =
   | { cmd: 'store_lights'; level_pct: number }       // dimmer 0..100, clamped - indoor lamps + light grid
   | { cmd: 'outdoor_lights'; on: boolean }           // outdoor lamps on / off
   | { cmd: 'reset_cameras' }
-  | { cmd: 'layer'; layer: 'heatmap' | 'customers' | 'aisles' | 'roof'; on: boolean }
+  | { cmd: 'layer'; layer: 'heatmap' | 'trail' | 'customers' | 'aisles' | 'roof'; on: boolean }
   | { cmd: 'glow'; value: number }
   // sun / shadows; every field optional - only the given ones change
   | { cmd: 'light'; sun?: boolean; intensity?: number; elevation_deg?: number; azimuth_deg?: number; shadows?: boolean }
   // simulated incident for demos; target = fridge / door path (null = selected-free: the twin picks one at random)
-  | { cmd: 'incident'; kind: IncidentKind | 'reset'; target?: string | null };
+  | { cmd: 'incident'; kind: IncidentKind | 'reset'; target?: string | null }
+  // the stream shows this CCTV camera ('C3' or 'C3 north-west wall'; null = back to the previous camera)
+  | { cmd: 'cctv_view'; camera: string | null }
+  | { cmd: 'cctv_cones'; on: boolean }                // view cones of all 12 cameras in the 3D twin
+  | { cmd: 'cctv_bodies'; on: boolean }               // camera bodies in the 3D twin (default on)
+  | { cmd: 'day_time'; hour: number }                 // jump to this time of the simulated store day (6 .. 23)
+  | { cmd: 'day_play'; on: boolean }                  // play / pause the store day
+  | { cmd: 'people_detection'; on: boolean }          // person boxes in the CCTV camera views (default on)
+  | { cmd: 'gap_detection'; on: boolean };           // inspect the camera view for empty shelf space (2D boxes over the video)
 
 export type TwinStatus = 'connecting' | 'connected' | 'busy' | 'offline' | 'error';
 

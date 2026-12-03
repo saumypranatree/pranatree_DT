@@ -15,12 +15,16 @@ The livestream plugin (omni.kit.streamsdk.plugins, carb.livestream-rtc) listens 
 Envelope both ways: {"event_type": <str>, "payload": <object>}
     Kit -> web  "dtState"      TwinState, about once per second (and right after a browser connects)
     Kit -> web  "dtSelection"  TwinSelection, when the selected fixture changes
+    Kit -> web  "dtDetections" {seq, camera, t, people:[{id, x, y, w, h, occ, d}]}: the people one CCTV camera detects (boxes = fractions
+                               of the frame), ~10 x per second while the viewport looks through a CCTV camera; camera null = no CCTV view
     web -> Kit  "dtCommand"    TwinCommand: focus / select / camera / save_camera / reset_cameras / layer / glow / light /
-                               store_lights / outdoor_lights / incident
+                               store_lights / outdoor_lights / incident / cctv_view / cctv_cones / cctv_bodies / gap_detection / people_detection
 TwinState.environment (simulated air temperature / humidity / CO2 + running incidents, dt_environment.py) carries
 the last 30 minutes ("history") only in the first state after a viewer connects; the dashboard keeps the rest.
 TwinState.store_lights (indoor dimmer, lamps, power, lumen - dt_store_lights.py) carries its 30-minute power history the
 same way; TwinState.outdoor_lights (on/off, lamps, power, lumen) has none.
+TwinState.cctv (dt_cctv.py): the 12 virtual CCTV cameras as USD cameras - active camera, cone / body switches, the camera
+list with pose + status; commands cctv_view (camera id / name / null = back), cctv_cones, cctv_bodies.
 
 Everything runs on Kit's main thread (update + message bus callbacks); USD changes only in the session layer
 (camera glide via dt_heatmap, selection). The top part of this file is pure Python (unit tested in
@@ -33,9 +37,16 @@ import os
 import time
 import uuid
 
+try:
+    from . import cctv_scene, dt_clock
+except ImportError:  # loaded as a top-level module (tests / Script Editor)
+    import cctv_scene
+    import dt_clock
+
 # ------------------------------------------------------------------ protocol constants
 EV_STATE = "dtState"
 EV_SELECTION = "dtSelection"
+EV_DETECTIONS = "dtDetections"     # person boxes of the CCTV camera view, ~10 x per second (dt_people.py)
 EV_COMMAND = "dtCommand"
 SEND_EVENT = "omni.kit.livestream.send_message"          # message bus -> browser
 RECEIVE_EVENT = "omni.kit.livestream.receive_message"    # browser -> message bus
@@ -49,7 +60,7 @@ ZONE_ORDER = ["aisle", "fridge", "produce", "bakery", "vending", "checkout"]   #
 ZONE_TITLES_FALLBACK = {"aisle": "Shelf aisles", "fridge": "Fridges", "produce": "Produce", "bakery": "Bakery",
                         "vending": "Vending", "checkout": "Checkouts"}
 TOP_PRODUCTS = 8
-LAYERS = {"heatmap": "heat", "customers": "customers", "aisles": "aisles"}    # contract name -> dt_heatmap key
+LAYERS = {"heatmap": "heat", "customers": "customers", "aisles": "aisles", "trail": "live"}    # contract name -> dt_heatmap key
 CAMERA_NAMES = ("Camera 1", "Camera 2", "Camera 3")   # = camera_rig.CAMERA_NAMES
 FIXTURE_TYPES = ("shelf", "wall_fridge", "fridge", "meat_fridge", "vending", "light", "checkout", "bakery", "produce")
 GLOW_RANGE = (0.0, 1000.0)     # dt_heatmap.GLOW_MAX
@@ -108,14 +119,14 @@ def static_live(entry):
 
 def build_state(sim, checkouts, objects, show, mode, glow, camera_current, camera_moving, perf, fixtures,
                 zone_titles=None, lighting=None, roof=None, environment=None, store_lights=None,
-                outdoor_lights=None):
+                outdoor_lights=None, cctv=None, day=None, gaps=None, people=None):
     """TwinState dict (dashboard/src/twin/types.ts) from the running simulation.
 
     sim: store_sim.ShopSim or None (store not loaded yet -> zeros); checkouts: StoreLayout.checkouts;
     objects: dt_data.json "objects" (prim path -> entry); show: dt_heatmap._show; perf: dict with render_fps,
     longest_stall_ms, profile; fixtures: {path: FixtureLive}; environment: store_env.EnvModel.state() or None;
     store_lights: store_lights.StoreLights.state() or None; outdoor_lights: store_lights.OutdoorLights.state() or
-    None."""
+    None; cctv: dt_cctv.DTCctv.state() or None."""
     titles = zone_titles or ZONE_TITLES_FALLBACK
     by_name = paths_by_name(objects)
     state = {
@@ -126,7 +137,8 @@ def build_state(sim, checkouts, objects, show, mode, glow, camera_current, camer
         "fixtures": fixtures,
         "camera": {"current": camera_current, "moving": bool(camera_moving)},
         "layers": {"heatmap": bool(show.get("heat", True)), "customers": bool(show.get("customers", True)),
-                   "aisles": bool(show.get("aisles", True)), "in_scene": mode == "usd", "glow": _num(glow, 1) or 0.0},
+                   "aisles": bool(show.get("aisles", True)), "trail": bool(show.get("live", False)),
+                   "in_scene": mode == "usd", "glow": _num(glow, 1) or 0.0},
         "perf": {"render_fps": _num(perf.get("render_fps"), 1), "longest_stall_ms": _num(perf.get("longest_stall_ms"), 0),
                  "profile": str(perf.get("profile") or "default")},
     }
@@ -136,8 +148,16 @@ def build_state(sim, checkouts, objects, show, mode, glow, camera_current, camer
         state["environment"] = environment
     if store_lights is not None:
         state["store_lights"] = store_lights
+    if cctv is not None:
+        state["cctv"] = cctv
+    if day is not None:
+        state["day"] = day      # simulated store day: hour, label, playing, people (store_day.py)
     if outdoor_lights is not None:
         state["outdoor_lights"] = outdoor_lights
+    if people is not None:
+        state["people"] = people   # people detection in the CCTV views: {on, camera, count} (dt_people.py)
+    if gaps is not None:
+        state["gaps"] = gaps    # empty-shelf gap detection (shelf_gaps.py, dt_shelf_gaps.py)
     if lighting is not None:
         state["lighting"] = {"sun": bool(lighting.get("sun")), "intensity": _num(lighting.get("intensity"), 0) or 0.0,
                              "elevation_deg": _num(lighting.get("elevation_deg"), 1) or 0.0,
@@ -231,10 +251,39 @@ def validate_command(cmd):
         return {"cmd": "outdoor_lights", "on": cmd["on"]}
     if name == "reset_cameras":
         return {"cmd": "reset_cameras"}
+    if name == "cctv_view":
+        cam = cmd.get("camera")
+        if cam is None:
+            return {"cmd": "cctv_view", "camera": None}
+        rec = cctv_scene.find_camera(cam) if isinstance(cam, str) else None
+        if rec is None:
+            raise ValueError(f"cctv_view: unknown camera {cam!r}")
+        return {"cmd": "cctv_view", "camera": rec["id"]}
+    if name == "people_detection":
+        if not isinstance(cmd.get("on"), bool):
+            raise ValueError(f"people_detection: on must be true / false, got {cmd.get('on')!r}")
+        return {"cmd": "people_detection", "on": cmd["on"]}
+    if name == "gap_detection":
+        if not isinstance(cmd.get("on"), bool):
+            raise ValueError(f"gap_detection: on must be true / false, got {cmd.get('on')!r}")
+        return {"cmd": "gap_detection", "on": cmd["on"]}
+    if name in ("cctv_cones", "cctv_bodies"):
+        if not isinstance(cmd.get("on"), bool):
+            raise ValueError(f"{name}: on must be true / false, got {cmd.get('on')!r}")
+        return {"cmd": name, "on": cmd["on"]}
     if name == "layer":
         if (cmd.get("layer") not in LAYERS and cmd.get("layer") != "roof") or not isinstance(cmd.get("on"), bool):
             raise ValueError(f"layer: bad layer / on {cmd.get('layer')!r} {cmd.get('on')!r}")
         return {"cmd": "layer", "layer": cmd["layer"], "on": cmd["on"]}
+    if name == "day_time":
+        v = cmd.get("hour")
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or v != v or not 0.0 <= float(v) <= 24.0:
+            raise ValueError(f"day_time: hour must be a number between 0 and 24, got {v!r}")
+        return {"cmd": "day_time", "hour": float(v)}
+    if name == "day_play":
+        if not isinstance(cmd.get("on"), bool):
+            raise ValueError(f"day_play: on must be true / false, got {cmd.get('on')!r}")
+        return {"cmd": "day_play", "on": cmd["on"]}
     if name == "glow":
         v = cmd.get("value")
         if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
@@ -343,6 +392,8 @@ class TwinBridge:
         self._send_now = False
         self._send_sel = False
         self._send_history = True     # next state carries the environment history (new viewer)
+        self._gaps_sig = None         # last logged (on, spaces, visible, boxes) of the empty space detection
+        self._parts_logged = False
         self._clients = 0
         self._sent = 0
         self._received = 0
@@ -388,7 +439,7 @@ class TwinBridge:
 
     # ---------------------------------------------------------------- data file (same as the panels)
     def _load_data(self, force=False):
-        now = time.monotonic()
+        now = dt_clock.now()
         if not force and now - self._last_data_check < 2.0:
             return
         self._last_data_check = now
@@ -409,14 +460,32 @@ class TwinBridge:
 
     # ---------------------------------------------------------------- sending
     def _send(self, event_type, payload):
-        for text in encode(event_type, payload):
+        texts = encode(event_type, payload)
+        if len(texts) > 1 and event_type == EV_STATE and not self._parts_logged:
+            self._parts_logged = True     # once: a state above the single-message limit goes out in parts
+            _log(f"{EV_STATE} is sent in {len(texts)} parts ({sum(len(t) for t in texts)} chars)")
+        for text in texts:
             self._bus.push(self._send_type, payload={"message": text})
             self._sent += 1
 
     def _on_update(self, *_):
         if not self._running or self._clients <= 0:    # nobody watching: nothing to send (sends would fail)
             return
-        now = time.monotonic()
+        now = dt_clock.now()
+        from . import dt_people, dt_shelf_gaps
+
+        ppl = dt_people.get()
+        if ppl is not None:
+            try:
+                msg = ppl.pop_message()      # the people boxes of the CCTV view: their own, fast message
+                if msg is not None:
+                    self._send(EV_DETECTIONS, msg)
+            except Exception as exc:
+                _log(f"ERROR detections update failed: {exc}")
+
+        gaps = dt_shelf_gaps.get()
+        if gaps is not None and gaps.pop_dirty():   # 2D boxes appeared / disappeared (camera moved): tell the dashboard now
+            self._send_now = True
         if not self._send_now and now - self._last_state < STATE_PERIOD_S:
             return
         from . import perf_monitor
@@ -452,7 +521,51 @@ class TwinBridge:
             hm._rig.current if hm is not None else None, hm._rig.busy if hm is not None else False,
             perf, self._fixtures(_instance(dt_info_panels)), zone_titles=store_sim.ZONE_TITLES,
             lighting=self._lighting(), roof=self._roof(), environment=self._environment(dt_environment, with_history),
-            store_lights=self._store_lights(with_history), outdoor_lights=self._outdoor_lights())
+            store_lights=self._store_lights(with_history), outdoor_lights=self._outdoor_lights(), cctv=self._cctv(),
+            day=hm.day_state() if hm is not None else None, gaps=self._gaps(), people=self._people())
+
+    @staticmethod
+    def _people():
+        from . import dt_people
+
+        ppl = dt_people.get()
+        try:
+            return ppl.state() if ppl is not None else None
+        except Exception as exc:
+            _log(f"ERROR people detection state failed: {exc}")
+            return None
+
+    def _gaps(self):
+        from . import dt_shelf_gaps
+
+        gaps = dt_shelf_gaps.get()
+        try:
+            if gaps is None:
+                return None
+            cur = self._selection if isinstance(self._selection, str) and self._selection.startswith("/") else None
+            sel = resolve_fixture(cur, self._objects)    # 'unset' / None = nothing selected
+            out = gaps.state(sel)
+            view = out.get("view") or {}
+            sig = (out.get("on"), (out.get("total") or {}).get("gaps"), view.get("visible"), len(view.get("boxes") or []))
+            if sig != self._gaps_sig:      # log every change of what the dashboard is told (diagnostics)
+                self._gaps_sig = sig
+                _log(f"gaps -> dashboard: on={sig[0]} spaces={sig[1]} view visible={sig[2]} boxes={sig[3]} "
+                     f"selected={sel} ({len(json.dumps(out))} chars)")
+            return out
+        except Exception as exc:
+            _log(f"ERROR gap detection state failed: {exc}")
+            return None
+
+    @staticmethod
+    def _cctv():
+        from . import dt_cctv
+
+        cctv = dt_cctv.get()
+        try:
+            return cctv.state() if cctv is not None else None
+        except Exception as exc:
+            _log(f"ERROR cctv state failed: {exc}")
+            return None
 
     @staticmethod
     def _outdoor_lights():
@@ -489,7 +602,7 @@ class TwinBridge:
         """Live values of every fixture in dt_data.json - the same drifting numbers as the info panels show."""
         out = {}
         if panels is not None:
-            t = time.monotonic() - panels._t0
+            t = dt_clock.now() - panels._t0
             registry = panels._registry
             for path, entry in self._objects.items():
                 try:
@@ -590,6 +703,8 @@ class TwinBridge:
 
         hm = _instance(dt_heatmap)
         name = cmd["cmd"]
+        if name in ("camera", "reset_cameras", "focus"):
+            self._leave_cctv()      # looking through a CCTV camera: back to the previous camera first
         if name == "select":
             self._select(cmd["path"])
             self._send_now = self._send_sel = True   # always answer with a dtSelection (also when unchanged)
@@ -611,6 +726,33 @@ class TwinBridge:
             from . import dt_store_lights
 
             dt_store_lights.set_outdoor(cmd["on"])
+            self._send_now = True
+            return
+        if name == "people_detection":
+            from . import dt_people
+
+            dt_people.set_on(cmd["on"])
+            self._send_now = True
+            return
+        if name == "gap_detection":
+            from . import dt_shelf_gaps
+
+            dt_shelf_gaps.set_on(cmd["on"])
+            self._send_now = True
+            return
+        if name in ("cctv_view", "cctv_cones", "cctv_bodies"):
+            from . import dt_cctv
+
+            cctv = dt_cctv.get()
+            if cctv is None:
+                _log(f"ignored {name}: the CCTV cameras are not running (setting cctv_cameras)")
+                return
+            if name == "cctv_view":
+                cctv.set_view(cmd["camera"])
+            elif name == "cctv_cones":
+                cctv.set_cones(cmd["on"])
+            else:
+                cctv.set_bodies(cmd["on"])
             self._send_now = True
             return
         if name == "incident":
@@ -642,7 +784,19 @@ class TwinBridge:
             hm.set_layer(LAYERS[cmd["layer"]], cmd["on"])
         elif name == "glow":
             hm.set_glow(cmd["value"])
+        elif name == "day_time":
+            hm.set_day_hour(cmd["hour"])
+        elif name == "day_play":
+            hm.set_day_playing(cmd["on"])
         self._send_now = True          # dashboard sees the result right away
+
+    @staticmethod
+    def _leave_cctv():
+        from . import dt_cctv
+
+        cctv = dt_cctv.get()
+        if cctv is not None and cctv.active() is not None:
+            cctv.restore()
 
     def _light(self, cmd):
         """Sun (scene_look, session layer) + the renderer's shadow switch. The shadow setting the app had is

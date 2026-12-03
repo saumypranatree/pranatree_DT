@@ -16,7 +16,13 @@ import re
 import numpy as np
 
 # ------------------------------------------------------------------ tunables (metres / seconds)
-NUM_CUSTOMERS = 30
+NUM_CUSTOMERS = 40            # maximum number of shoppers (with a day target the number in the store varies 0..this)
+MIN_SEPARATION_M = 0.6         # shoppers keep at least this distance from each other (bodies do not overlap / walk through)
+SEPARATION_RATE = 8.0         # fraction of the overlap removed per second (soft push, no jitter)
+OFFSET_DECAY_S = 2.0          # a draw offset fades back to the real path with this time constant
+MAX_OFFSET_M = 0.7            # ... and is never larger than this
+ENTRY_SMOOTH_S = 12.0         # day target: closing a gap between the target and the shoppers inside takes about this long
+DRAIN_S = 15.0                # ... and sending surplus shoppers to the exit about this long
 CELL_M = 0.5                  # heatmap / walking grid cell size
 FIXTURE_PAD_M = 0.15          # clearance kept around fixtures and obstacles
 ACCESS_REACH_M = 1.2          # floor within this distance of a fixture counts as "at" the fixture
@@ -30,10 +36,17 @@ BASKET_SHARE = 0.4            # share of customers with a basket instead of a ca
 STOPS_PER_TRIP = (3, 8)       # destinations visited before going to the checkout
 DWELL_S = {"aisle": (10.0, 45.0), "fridge": (8.0, 25.0), "produce": (10.0, 35.0),
            "bakery": (40.0, 120.0), "vending": (10.0, 25.0)}
+FULL_LANE_WAIT_S = (4.0, 8.0)   # all checkout lanes full: wait this long, then try again
 PAY_S = (15.0, 45.0)           # 3 open lanes keep up with 30 customers, with short queues at busy times
 BUY_PROBABILITY = 0.55
 ZONE_WEIGHTS = {"aisle": 0.45, "fridge": 0.20, "produce": 0.15, "bakery": 0.12, "vending": 0.05}
-HEAT_HALF_LIFE_S = 1800       # old activity fades out with this half-life (simulated seconds)
+# Short memory so the floor heat looks LIVE: heat builds under shoppers and fades once they leave.
+# Half-life in simulated seconds: a cell keeps ~25 % of its heat after 3 min and ~6 % after 6 min.
+# (Was 1800 = a 30-minute average, which barely moves on screen.) 120 is the fallback if 90 flickers.
+HEAT_HALF_LIFE_S = 90
+# The colour scale (97th percentile of the heat) is smoothed across redraws: with a short memory the raw
+# percentile jumps whenever a few shoppers enter or leave, and the whole floor would "pump" brighter / darker.
+HEAT_REF_KEEP = 0.8           # new ref = 0.8 x previous + 0.2 x current (see heat_image prev_ref)
 SEED = 7
 # Aisle ranking (top aisles, #1/#2/#3 badges, Store Insights, dashboard): score = w_footfall * footfall_norm +
 # w_sales * sales_norm, each normalised 0..1 across the aisles (value / best aisle's value). Setting aisle_rank_weights.
@@ -382,6 +395,7 @@ class Customer:
         self.queued_at = 0.0
         self.speed = 0.0            # current walking speed, stage units / s
         self.heading = 0.0          # facing direction, radians (0 = +a axis, counter-clockwise)
+        self.off = (0.0, 0.0)       # collision-avoidance draw offset, stage units (ShopSim._separate / draw_pos)
 
 
 class ShopSim:
@@ -418,6 +432,10 @@ class ShopSim:
                 self.item_weight.setdefault(it, self.rng.uniform(0.2, 1.0) ** 2)
         self._walk_cells = [(int(i), int(j)) for i, j in np.argwhere(grid.walkable)]
         self._next_id = 0
+        self.max_customers = int(num_customers)
+        self.target = None            # None = fixed crowd (old behaviour); a number = day target, see set_target
+        self.heat_half_life_s = HEAT_HALF_LIFE_S
+        self._spawn_acc = 0.0
         self.customers = [self._new_customer(anywhere=True) for _ in range(num_customers)]
 
     # ---------------------------------------------------------------- planning
@@ -481,11 +499,17 @@ class ShopSim:
                 return
         if c.checkout is None and self.checkouts:
             for co in sorted(self.checkouts, key=lambda co: (len(co.queue), self.rng.random())):
-                slot = co.slot_cells[min(len(co.queue), len(co.slot_cells) - 1)]
+                if len(co.queue) >= len(co.slot_cells):          # lane full: nobody stacks on the last slot
+                    continue
+                slot = co.slot_cells[len(co.queue)]
                 if self._route(c, slot):
                     co.queue.append(c)
                     c.state, c.target, c.checkout, c.slot, c.queued_at = "queue", None, co, slot, self.sim_time
                     return
+            if any(len(co.queue) >= len(co.slot_cells) for co in self.checkouts):
+                c.state, c.target, c.waypoints = "dwell", None, []      # every lane is full: wait a few seconds, try again
+                c.dwell_left = self.rng.uniform(*FULL_LANE_WAIT_S)
+                return
         self._leave(c)
 
     def _leave(self, c):
@@ -500,7 +524,8 @@ class ShopSim:
     # ---------------------------------------------------------------- simulation step
     def step(self, dt):
         self.sim_time += dt
-        self.heat *= math.exp(-math.log(2.0) * dt / HEAT_HALF_LIFE_S)
+        self.heat *= math.exp(-math.log(2.0) * dt / self.heat_half_life_s)
+        gone = []
         for idx, c in enumerate(self.customers):
             cell = self.g.cell_of(*c.pos)
             if c.state == "dwell":
@@ -536,13 +561,117 @@ class ShopSim:
                 if c.state == "exit":
                     self.trip_sum += self.sim_time - c.entered_at
                     self.trip_count += 1
-                    self.customers[idx] = self._new_customer()
+                    if self.target is not None and len(self.customers) - len(gone) > self.target:
+                        gone.append(c)          # the store should be emptier: this shopper just leaves
+                    else:
+                        self.customers[idx] = self._new_customer()
                 elif c.target is not None:
                     self._arrive(c)
                 else:
                     self._next(c)
                 continue
             self._move(c, dt)
+        if gone:
+            ids = {c.id for c in gone}
+            self.customers = [c for c in self.customers if c.id not in ids]
+        if self.target is not None:
+            self._follow_target(dt)
+        if len(self.customers) > 1:
+            self._separate(dt)
+
+    def _separate(self, dt):
+        """Soft collision avoidance for what is DRAWN: every shopper has a small draw offset (c.off, stage units) that
+        pushes two shoppers closer than MIN_SEPARATION_M apart along the line between them (a standing shopper is not
+        pushed, a pushed one never ends in a blocked cell) and fades back to zero when nobody is close. The simulation
+        itself (path following, speed limits, heat, queues, CCTV chain) keeps using c.pos, so nothing else changes:
+        the viewport shows people walking AROUND each other instead of through each other (use draw_pos(c))."""
+        cs = self.customers
+        decay = math.exp(-dt / OFFSET_DECAY_S)
+        for c in cs:
+            c.off = (c.off[0] * decay, c.off[1] * decay)
+        if len(cs) < 2:
+            return
+        P = np.array([(c.pos[0] + c.off[0], c.pos[1] + c.off[1]) for c in cs], dtype=np.float64)
+        sep = MIN_SEPARATION_M * self.g.u
+        diff = P[:, None, :] - P[None, :, :]
+        dist = np.sqrt((diff ** 2).sum(axis=2))
+        np.fill_diagonal(dist, np.inf)
+        ii, jj = np.where(np.triu(dist < sep, 1))
+        if len(ii) == 0:
+            return
+        k = min(1.0, SEPARATION_RATE * dt)
+        push = np.zeros_like(P)
+        still = [c.state in ("pay", "queue") and not c.waypoints for c in cs]
+        for i, j in zip(ii, jj):
+            d = dist[i, j]
+            direction = diff[i, j] / d if d > 1e-6 else np.array([math.cos(i * 2.399), math.sin(i * 2.399)])
+            move = (sep - d) * k
+            wi, wj = (0.0 if still[i] else 1.0), (0.0 if still[j] else 1.0)
+            if wi + wj == 0.0:
+                continue
+            push[i] += direction * move * wi / (wi + wj)
+            push[j] -= direction * move * wj / (wi + wj)
+        walk, limit = self.g.walkable, MAX_OFFSET_M * self.g.u
+        for idx in np.nonzero(np.abs(push).sum(axis=1) > 0)[0]:
+            c = cs[idx]
+            off = (c.off[0] + push[idx][0], c.off[1] + push[idx][1])
+            n = math.hypot(*off)
+            if n > limit:
+                off = (off[0] * limit / n, off[1] * limit / n)
+            cell = self.g.cell_of(c.pos[0] + off[0], c.pos[1] + off[1])
+            if 0 <= cell[0] < walk.shape[0] and 0 <= cell[1] < walk.shape[1] and walk[cell]:
+                c.off = off
+
+    def draw_pos(self, c):
+        """Where to DRAW a shopper: the simulated position plus the collision-avoidance offset. If that spot is not walkable
+        any more (the path moved on while the offset faded) the offset is shrunk until it is."""
+        off = c.off
+        for _ in range(3):
+            p = (c.pos[0] + off[0], c.pos[1] + off[1])
+            cell = self.g.cell_of(*p)
+            if off == (0.0, 0.0) or (0 <= cell[0] < self.g.walkable.shape[0] and 0 <= cell[1] < self.g.walkable.shape[1]
+                                     and self.g.walkable[cell]):
+                c.off = off
+                return p
+            off = (off[0] * 0.5, off[1] * 0.5)
+        c.off = (0.0, 0.0)
+        return c.pos
+
+    # ---------------------------------------------------------------- day target (number of shoppers in the store)
+    def set_target(self, n):
+        """Shoppers wanted in the store (0..max_customers), or None for the old fixed crowd. Shoppers enter at the door
+        / are sent to the exit gradually (ENTRY_SMOOTH_S, DRAIN_S)."""
+        self.target = None if n is None else max(0, min(int(n), self.max_customers))
+
+    def _follow_target(self, dt):
+        n = len(self.customers)
+        if n < self.target:
+            self._spawn_acc += dt * (self.target - n) / ENTRY_SMOOTH_S
+            while self._spawn_acc >= 1.0 and len(self.customers) < self.target:
+                self.customers.append(self._new_customer())
+                self._spawn_acc -= 1.0
+        else:
+            self._spawn_acc = 0.0
+            leaving = sum(1 for c in self.customers if c.state == "exit")
+            over = n - self.target - leaving
+            if over > 0:
+                for c in self.customers:
+                    if over <= 0:
+                        break
+                    if c.state in ("walk", "dwell") and c.checkout is None and self.rng.random() < dt * over / DRAIN_S:
+                        self._leave(c)
+                        over -= 1
+
+    def apply_target_now(self, n):
+        """Jump: the store holds exactly n shoppers right now (used when the time of day is set by hand)."""
+        self.set_target(n)
+        while len(self.customers) > self.target:
+            c = self.customers.pop(self.rng.randrange(len(self.customers)))
+            if c.checkout is not None and c in c.checkout.queue:
+                c.checkout.queue.remove(c)
+        while len(self.customers) < self.target:
+            self.customers.append(self._new_customer(anywhere=True))
+        self._spawn_acc = 0.0
 
     def _move(self, c, dt):
         """Walk along the waypoints: ease in, slow down before the last waypoint and in sharp turns,
@@ -739,13 +868,18 @@ def _upsample(a, k):
     return top * (1 - wr)[:, None] + bot * wr[:, None]
 
 
-def heat_image(grid, heat, px_per_cell=HEAT_IMAGE_PX_PER_CELL, blur_m=HEAT_BLUR_M, edge_m=HEAT_EDGE_M):
+def heat_image(grid, heat, px_per_cell=HEAT_IMAGE_PX_PER_CELL, blur_m=HEAT_BLUR_M, edge_m=HEAT_EDGE_M,
+               prev_ref=None, return_ref=False, fixed_ref=None, gamma=1.0):
     """Raw heat per cell -> smooth RGBA image (uint8, rows x cols x 4) covering the grid bounds.
     Row 0 is the max-b edge ("north up"), column 0 the min-a edge. Heat is blurred only over walkable
     floor (normalised convolution, so it does not fade next to shelves), upsampled smoothly and cut out
     of fixtures and staff areas with a soft edge. Opacity grows with traffic; floor without traffic keeps
     a very faint HEAT_FLOOR_TINT, so the heatmap visibly covers the whole customer floor. No hard borders.
-    The wide blur runs at grid resolution, so one image costs only a few milliseconds."""
+    The wide blur runs at grid resolution, so one image costs only a few milliseconds.
+    Colour scale: heat is divided by its 97th percentile. If the caller passes the ref of the previous redraw as
+    prev_ref, the ref used is HEAT_REF_KEEP x prev_ref + (1 - HEAT_REF_KEEP) x the current percentile (an EMA over
+    redraws, so the colours do not pump as shoppers come and go). return_ref=True returns (rgba, ref_used) so the
+    caller can feed it back next time. Defaults (no prev_ref, return_ref False) keep the old behaviour exactly."""
     walk = grid.walkable.T[::-1, :].astype(np.float64)          # (rows = ny, cols = nx), north up
     h = np.where(grid.walkable, heat, 0.0).T[::-1, :]
     sigma = blur_m / CELL_M
@@ -760,7 +894,13 @@ def heat_image(grid, heat, px_per_cell=HEAT_IMAGE_PX_PER_CELL, blur_m=HEAT_BLUR_
     t = _upsample(t, px_per_cell)
     vals = t[walk_px & (t > 0)]
     ref = np.percentile(vals, 97) if len(vals) else 1.0
+    if fixed_ref:
+        ref = float(fixed_ref)               # day mode: one fixed scale, a quiet hour stays faint
+    elif prev_ref is not None and len(vals):
+        ref = HEAT_REF_KEEP * prev_ref + (1.0 - HEAT_REF_KEEP) * ref
     t = np.clip(t / max(ref, 1e-9), 0.0, 1.0)
+    if gamma != 1.0:
+        t = t ** gamma                       # gamma < 1 lifts faint heat (floor only walked over) above the fade-in
     a_heat = HEAT_MAX_ALPHA * _smoothstep(HEAT_FADE[0], HEAT_FADE[1], t) * inside
     a_floor = HEAT_FLOOR_ALPHA * inside
     # heat composited over the faint floor tint ("over" operator, straight alpha): smooth hand-over, no edges
@@ -770,7 +910,7 @@ def heat_image(grid, heat, px_per_cell=HEAT_IMAGE_PX_PER_CELL, blur_m=HEAT_BLUR_
     rgba = np.empty(t.shape + (4,), dtype=np.uint8)
     rgba[..., :3] = np.round(rgb * 255.0)
     rgba[..., 3] = np.round(alpha * 255.0)
-    return rgba
+    return (rgba, ref) if return_ref else rgba
 
 
 # ------------------------------------------------------------------ building mesh sampling

@@ -103,6 +103,45 @@ class ShopSimTest(unittest.TestCase):
         self.assertTrue((t[~sim.g.walkable] == 0).all())
         self.assertLessEqual(t.max(), 1.0)
 
+    # ---- short heat memory (live heatmap): HEAT_HALF_LIFE_S = 90 simulated seconds
+    def _empty_sim(self):
+        _, grid, dests, checkouts = small_store()
+        return store_sim.ShopSim(grid, dests, checkouts, num_customers=0, seed=3)
+
+    def test_single_visit_halves_after_one_half_life(self):
+        sim = self._empty_sim()
+        cell = tuple(np.argwhere(sim.g.walkable)[0])
+        sim.heat[cell] = 100.0                      # one visit's worth of heat, nobody else around
+        for _ in range(int(store_sim.HEAT_HALF_LIFE_S)):
+            sim.step(1.0)
+        self.assertAlmostEqual(sim.heat[cell] / 100.0, 0.5, delta=0.05 * 0.5)   # +-5 % of the expected 50 %
+
+    def test_heat_gone_five_minutes_after_last_visit(self):
+        sim = self._empty_sim()
+        cell = tuple(np.argwhere(sim.g.walkable)[0])
+        sim.heat[cell] = 100.0
+        sim.prewarm(300)                            # ~3.3 half-lives -> about 10 %; assert below 10 %
+        self.assertLess(sim.heat[cell] / 100.0, 0.10)
+
+    def test_queued_customer_cell_stays_hot(self):
+        """Shoppers standing at the checkout (heat x2 per second) keep the top of the normalised range even
+        with the short memory, because they keep re-heating the same cells."""
+        for seed in (3, 4, 5):
+            _, grid, dests, checkouts = small_store()
+            sim = store_sim.ShopSim(grid, dests, checkouts, num_customers=12, seed=seed)
+            sim.prewarm(1800)
+            t = sim.heat_normalized()
+            open_co = checkouts[0]
+            self.assertGreaterEqual(t[open_co.pay_cell], 0.9, seed)
+
+    def test_heat_image_ref_smoothing(self):
+        _, grid, _, _ = small_store()
+        heat = np.where(grid.walkable, np.random.RandomState(1).rand(*grid.walkable.shape), 0.0)
+        plain, ref = store_sim.heat_image(grid, heat, return_ref=True)
+        np.testing.assert_array_equal(plain, store_sim.heat_image(grid, heat))      # default behaviour unchanged
+        _, ref2 = store_sim.heat_image(grid, heat, prev_ref=ref * 2.0, return_ref=True)
+        self.assertAlmostEqual(ref2, 0.8 * ref * 2.0 + 0.2 * ref, places=9)
+
     def test_deterministic(self):
         a, _, _ = self.run_sim(600, seed=5)
         b, _, _ = self.run_sim(600, seed=5)

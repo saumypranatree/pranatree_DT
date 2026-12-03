@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { chooseClient, useTwin } from './hooks/useTwin';
 import { useStaticData } from './hooks/useStaticData';
-import { useHashRoute, type Route } from './hooks/useHashRoute';
+import { useHashRoute, useHashSub, type Route } from './hooks/useHashRoute';
 import { computeAlerts, type TwinAlert } from './lib/alerts';
 import { unlockAudioOnGesture } from './lib/sound';
 import { useEnvHistory } from './hooks/useEnvHistory';
@@ -12,6 +12,7 @@ import { Header } from './components/Header';
 import { Sidebar, type NavBadge } from './components/Sidebar';
 import { TwinPanel } from './components/TwinPanel';
 import { OverviewPage } from './pages/OverviewPage';
+import { CamerasPage } from './pages/CamerasPage';
 import { ShelvesPage } from './pages/ShelvesPage';
 import { FridgesPage } from './pages/FridgesPage';
 import { CheckoutsPage } from './pages/CheckoutsPage';
@@ -29,6 +30,8 @@ function readMuted(): boolean {
   try { return window.localStorage.getItem(MUTE_KEY) === '1'; } catch { return false; }
 }
 
+const CAMERAS_HINT = 'Pick a camera in the list or on the plan: the stream then shows its view. Cam 1 / 2 / 3 bring the normal camera back.';
+
 const HINT: Record<Route, string> = {
   overview: 'Click an object in the twin, or open a page on the left for details.',
   shelves: 'Click a shelf to fly the camera there - its info panel stays pinned in the twin.',
@@ -43,9 +46,13 @@ const HINT: Record<Route, string> = {
 
 export default function App() {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const { state, selection, status, statusDetail, send } = useTwin(CLIENT, videoRef);
+  const { state, selection, status, statusDetail, send, boxesHidden, onCameraInput, subscribeDetections } = useTwin(CLIENT, videoRef);
   const data = useStaticData();
   const [route, navigate] = useHashRoute();
+  const sub = useHashSub();
+  // Overview > Cameras (#/overview/cameras): split layout like the other pages (page-cameras), view cones in the twin
+  const camerasPage = route === 'overview' && sub === 'cameras';
+  const [conesPinned, setConesPinned] = useState(false);
   const alerts = useMemo(() => computeAlerts(state), [state]);
   const envHistory = useEnvHistory(state);
   const powerHistory = usePowerHistory(state);
@@ -53,6 +60,17 @@ export default function App() {
   // alert "Show": fly to the fixture, or open the Environment page for a store-wide reading
   const showAlert = useCallback((a: TwinAlert) => (a.path ? focus(a.path) : navigate('environment')), [focus, navigate]);
   const [muted, setMuted] = useState(readMuted);
+  // "Tall twin": on the split pages the twin fills the whole right side (no black area below it). The video keeps its
+  // 16:9 shape (the stream client maps the mouse assuming the whole picture is shown), the sides are cropped.
+  const [tallTwin, setTallTwin] = useState(() => {
+    try { return window.localStorage.getItem('dt.tallTwin') === '1'; } catch { return false; }
+  });
+  const toggleTall = useCallback(() => {
+    setTallTwin((v) => {
+      try { window.localStorage.setItem('dt.tallTwin', v ? '0' : '1'); } catch { /* private mode: not remembered */ }
+      return !v;
+    });
+  }, []);
   const toggleMute = useCallback(() => setMuted((m) => {
     try { window.localStorage.setItem(MUTE_KEY, m ? '0' : '1'); } catch { /* private window: not remembered */ }
     return !m;
@@ -70,6 +88,22 @@ export default function App() {
       aislesSent.current = want;
     }
   }, [route, ready, send]);
+
+  // Empty space detection belongs to the Shelves page: leaving it switches the detection off
+  const gapsOn = !!state?.gaps?.on;
+  useEffect(() => {
+    if (route !== 'shelves' && gapsOn && ready) send({ cmd: 'gap_detection', on: false });
+  }, [route, gapsOn, ready, send]);
+
+  // View cones in the twin ONLY when the user switches "View cones" on (they clutter the scene). The twin's real state
+  // (state.cctv.cones) is the reference: whenever it differs from the switch it is corrected, so a twin that still shows
+  // cones (older session, reconnect) is switched off too. A twin without the cctv block is never sent the command.
+  const hasCctv = state?.cctv !== undefined;
+  const twinCones = state?.cctv?.cones;
+  useEffect(() => {
+    if (!hasCctv || twinCones === undefined || twinCones === conesPinned) return;
+    send({ cmd: 'cctv_cones', on: conesPinned });
+  }, [conesPinned, hasCctv, twinCones, send]);
 
   const badges = useMemo(() => {
     const b: Partial<Record<Route, NavBadge>> = {};
@@ -98,6 +132,11 @@ export default function App() {
     case 'sensors': content = <SensorsPage />; break;
     case 'how': content = <HowItWorksPage />; break;
     case 'icons': content = <IconsPage />; break;
+    case 'overview':
+      content = camerasPage
+        ? <CamerasPage state={state} demo={CLIENT.demo} send={send} conesPinned={conesPinned} onPinCones={setConesPinned} />
+        : <OverviewPage state={state} alerts={alerts} onShowAlert={showAlert} navigate={navigate} />;
+      break;
     default: content = <OverviewPage state={state} alerts={alerts} onShowAlert={showAlert} navigate={navigate} />;
   }
 
@@ -106,10 +145,10 @@ export default function App() {
       <Header status={status} detail={statusDetail} demo={CLIENT.demo} simTimeS={state?.sim_time_s ?? null}
         muted={muted} onToggleMute={toggleMute} howActive={route === 'how'} />
       <AlertToasts alerts={alerts} ready={ready} muted={muted} onShow={showAlert} />
-      <Sidebar route={route} badges={badges} />
+      <Sidebar route={route} sub={sub} badges={badges} />
       {/* The twin panel keeps its place in the tree on every page (only the layout class changes), so React never
           re-creates the <video> and the single-viewer stream is not reconnected when switching pages. */}
-      <main className={`workspace page-${route}`}>
+      <main className={`workspace page-${camerasPage ? 'cameras' : route}${tallTwin ? ' twin-tall' : ''}`}>
         <div className="page-content" key={route}>{content}</div>
         <TwinPanel
           videoRef={videoRef}
@@ -120,7 +159,13 @@ export default function App() {
           selection={selection}
           data={data}
           send={send}
-          hint={HINT[route]}
+          hint={camerasPage ? CAMERAS_HINT : HINT[route]}
+          emptySpace={route === 'shelves'}
+          boxesHidden={boxesHidden}
+          onCameraInput={onCameraInput}
+          subscribeDetections={subscribeDetections}
+          tall={tallTwin}
+          onToggleTall={route === 'overview' && !camerasPage ? undefined : toggleTall}
         />
       </main>
     </div>
