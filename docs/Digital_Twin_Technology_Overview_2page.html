@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Supermarket Digital Twin - Technology Overview (2 pages)</title>
+<style>
+@page { size: A4; margin: 0; }
+:root { --g:#76b900; --gd:#3f6b00; --ink:#111; --mut:#5b6470; --line:#dde1e6; --bg:#f4f6f1; }
+* { box-sizing: border-box; }
+html, body { margin:0; padding:0; font-family: "Noto Sans","DejaVu Sans",Arial,sans-serif; color:var(--ink); font-size:7.4pt; line-height:1.27; }
+.page { width:210mm; height:297mm; padding:6.5mm 8.5mm 6mm; overflow:hidden; page-break-after:always; position:relative; }
+.page:last-child { page-break-after:auto; }
+code, .m { font-family:"DejaVu Sans Mono",monospace; font-size:6.3pt; background:#eef0ee; padding:0 2px; border-radius:2px; }
+.hero { background:#0e1013; color:#fff; padding:3.2mm 5mm; display:flex; justify-content:space-between; align-items:flex-end; border-radius:1.5mm; }
+.hero h1 { margin:0; font-size:15pt; line-height:1.05; } .hero h1 span { color:var(--g); }
+.hero p { margin:2mm 0 0; color:#cfd3d8; font-size:7.6pt; max-width:122mm; }
+.hero .tag { text-align:right; font-size:6.4pt; letter-spacing:.12em; color:#aab0b8; }
+.hero .logos { display:flex; align-items:center; gap:4mm; justify-content:flex-end; margin-bottom:2mm; }
+.hero .logos img { height:9mm; display:block; } .hero .logos .pt { background:#fff; border-radius:1mm; padding:.6mm; height:9mm; }
+.hero .tag b { display:block; color:var(--g); font-size:10pt; letter-spacing:.05em; margin-bottom:1mm; }
+.stats { display:grid; grid-template-columns:repeat(4,1fr); gap:2mm; margin:1.6mm 0; }
+.stat { border:1px solid var(--line); border-top:2px solid var(--g); padding:1.2mm 2mm; text-align:center; }
+.stat b { display:block; font-size:10pt; color:var(--gd); } .stat span { color:var(--mut); font-size:6.2pt; }
+h2 { font-size:8.2pt; margin:1.8mm 0 .7mm; padding-left:2mm; border-left:2px solid var(--g); }
+h2 small { font-weight:400; color:var(--mut); font-size:6.4pt; margin-left:1.5mm; }
+h3 { font-size:6.6pt; color:var(--gd); text-transform:uppercase; letter-spacing:.06em; margin:1.6mm 0 .6mm; }
+table { width:100%; border-collapse:collapse; }
+th { background:#0e1013; color:#fff; text-align:left; font-size:6pt; letter-spacing:.07em; text-transform:uppercase; padding:.7mm 1.5mm; }
+td { padding:.35mm 1.4mm; border-bottom:1px solid var(--line); vertical-align:top; }
+td:first-child { font-weight:600; }
+tr:nth-child(even) td { background:#fafbf9; }
+.items { column-count:2; column-gap:3.5mm; }
+.it { break-inside:avoid; margin:0 0 .55mm; padding-bottom:.45mm; border-bottom:1px solid var(--line); }
+.it b { color:var(--ink); }
+.cols { display:grid; grid-template-columns:1fr 1fr; gap:3mm; }
+.arch { background:#0e1013; color:#e8ece6; font-family:"DejaVu Sans Mono",monospace; font-size:5.9pt; line-height:1.3; padding:1.6mm 2.4mm; border-left:2px solid var(--g); white-space:pre; }
+.figs { display:grid; grid-template-columns:1fr 1fr; gap:3mm; margin:1.8mm 0 0; }
+.figs figure { margin:0; } .figs img { width:100%; height:auto; object-fit:contain; object-position:center; background:#f2f3f1; border:1px solid var(--line); display:block; }
+.figs figcaption { font-size:6.6pt; color:var(--mut); margin-top:.4mm; } .figs figcaption b { color:var(--gd); }
+.two { display:grid; grid-template-columns:1fr 1fr; gap:3mm; }
+.box { border:1px solid var(--line); padding:1.4mm 2mm; } .box h4 { margin:0 0 .6mm; color:var(--gd); font-size:7pt; }
+.box ul { margin:0; padding-left:3.2mm; }
+.note { background:var(--bg); border-left:2px solid var(--g); padding:1mm 2mm; margin:1.2mm 0; }
+.flow { display:grid; grid-template-columns:repeat(5,1fr); gap:1.4mm; margin:1.2mm 0; }
+.flow div { border:1px solid var(--g); padding:.8mm 1mm; text-align:center; font-size:6pt; } .flow div.k { background:#0e1013; color:#fff; border-color:#0e1013; } .flow i { display:block; color:var(--mut); font-style:normal; font-size:5.4pt; } .flow div.k i { color:var(--g); }
+.foot { position:absolute; left:9mm; right:9mm; bottom:3.5mm; color:var(--mut); font-size:5.6pt; border-top:1px solid var(--line); padding-top:.8mm; }
+.libs { display:grid; grid-template-columns:repeat(5,1fr); gap:2mm; margin:1.5mm 0 0; }
+.libs .grp { border:1px solid var(--line); border-top:2px solid var(--g); border-radius:1mm; padding:1.2mm 1.6mm; }
+.libs .grp b { display:block; font-size:6.4pt; letter-spacing:.06em; text-transform:uppercase; color:var(--gd); margin-bottom:.8mm; }
+.libs .tile { display:block; background:#0e1013; color:#fff; font-size:6.6pt; padding:.7mm 1.4mm; border-radius:.8mm; margin-bottom:.7mm; }
+.eyebrow { color:var(--g); font-size:6pt; letter-spacing:.16em; text-transform:uppercase; margin-bottom:1.2mm; }
+.hero .chips { margin-top:2mm; } .hero .chips i { display:inline-block; font-style:normal; font-size:6.2pt; color:#0e1013; background:var(--g); padding:.5mm 1.8mm; border-radius:3mm; margin:0 1mm 1mm 0; font-weight:600; }
+.libs { grid-template-columns:2.1fr 1fr 1fr 1fr 1fr !important; }
+.libs .nv { border-top:3px solid var(--g); background:#0e1013; color:#fff; } .libs .nv b { color:var(--g); }
+.libs .nvg { display:grid; grid-template-columns:1fr 1fr; gap:1mm; } .libs .nt { background:#1b1f24; border-left:2px solid var(--g); padding:.8mm 1.4mm; border-radius:.6mm; }
+.libs .nt span { display:block; font-weight:700; font-size:6.8pt; } .libs .nt em { font-style:normal; color:#aab0b8; font-size:5.8pt; } .libs .nt code { background:#2a3036; color:#d8e6bf; }
+.libs .sub { display:block; font-style:normal; color:var(--mut); font-size:5.8pt; margin-top:.6mm; }
+.cards { display:grid; grid-template-columns:1fr 1fr; gap:3mm; margin:1.5mm 0 2mm; }
+.card { margin:0; border:1px solid var(--line); border-top:2px solid var(--g); } .card img { width:100%; height:auto; display:block; } .card figcaption { padding:1mm 1.8mm 1.2mm; font-size:7pt; } .card figcaption b { color:var(--gd); }
+.stack td:first-child { font-weight:700; color:var(--gd); } .stack tr.nv td:first-child { border-left:3px solid var(--g); } .stack td { padding:.9mm 1.6mm; } .stack td:nth-child(3) b { font-weight:600; }
+
+html, body { font-size:8pt; line-height:1.34; }
+.hero { padding:4.2mm 6mm; } .hero h1 { font-size:19pt; } .hero p { font-size:8.2pt; }
+.hero + p { font-size:8.4pt; line-height:1.4; color:#2b323a; margin:3mm 0 2.4mm !important; }
+h2 { font-size:9.6pt; margin:3.4mm 0 1.6mm; padding:0 0 .8mm; border-left:0; border-bottom:1.5px solid var(--g); letter-spacing:.01em; }
+h2 small { font-size:6.8pt; }
+th { font-size:6.4pt; padding:1mm 2mm; } td { padding:.9mm 2mm; }
+.card figcaption { font-size:7.6pt; line-height:1.35; }
+.cards { gap:3.4mm; }
+.mods td:first-child { font-weight:400; } .mods td:first-child code { margin-right:1mm; }
+.runhead { display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--line); padding-bottom:1.6mm; margin-bottom:1.6mm; font-weight:700; font-size:8pt; }
+.runhead em { font-style:normal; font-weight:400; color:var(--mut); margin-left:2mm; } .runhead img { height:6mm; margin-left:3mm; vertical-align:middle; }
+.foot { font-size:6pt; }
+
+html, body { font-size:7.8pt; }
+.card img { height:44mm; object-fit:cover; object-position:center; }
+.cards { margin:1.2mm 0 1mm; gap:3mm; }
+td { padding:.7mm 2mm; } h2 { margin:2.8mm 0 1.4mm; }
+.runhead img.nv { background:#0e1013; padding:1mm 2mm; border-radius:1mm; height:6mm; box-sizing:content-box; }
+.card img { height:68mm; }
+.lg { margin:0 0 3.2mm; } .lg h3 { margin:0 0 1.4mm; }
+.lgrid { display:grid; grid-template-columns:repeat(6,1fr); gap:2.4mm; }
+.lt { border:1px solid var(--line); border-radius:1.2mm; text-align:center; padding:3mm 1.5mm 2.4mm; background:#fff; }
+.lt img { height:11mm; max-width:80%; display:block; margin:0 auto 2mm; }
+.lt .wm { display:block; height:11mm; line-height:11mm; font-weight:800; font-size:13pt; color:#1b3a6b; margin-bottom:2mm; letter-spacing:.01em; }
+.lt b { display:block; font-size:7.6pt; } .lt i { display:block; font-style:normal; color:var(--mut); font-size:6.4pt; }
+</style></head><body>
+
+<!-- ============================== PAGE 1 ============================== -->
+<section class="page">
+  <div class="hero">
+    <div><div class="eyebrow">Technology submission &middot; for NVIDIA review</div><h1>Supermarket<br><span>Digital Twin</span></h1>
+      <p>A live, interactive digital twin of a retail store, built on NVIDIA Isaac Sim, Omniverse Kit and OpenUSD, rendered with RTX and operated from a browser over WebRTC.</p>
+      <div class="chips"><i>Isaac Sim</i><i>Omniverse Kit</i><i>RTX</i><i>DLSS</i><i>OpenUSD</i><i>Omniverse WebRTC livestream</i></div></div>
+    <div class="tag"><div class="logos"><img class="pt" src="pranatree_logo.png" alt="PranaTree"><img src="nvidia_logo.png" alt="NVIDIA"></div><b>NVIDIA-POWERED</b>TECHNOLOGY OVERVIEW</div>
+  </div>
+  <p style="margin:2mm 0 0">The twin runs as an <b>Isaac Sim / Omniverse Kit extension</b>. A <b>React web dashboard</b> receives the rendered video and exchanges messages with the twin over the Omniverse WebRTC livestream, so anyone with a browser can view and control it. Store data (shoppers, camera detections, air readings, stock) is <b>simulated</b>; the processing chain is built so real camera feeds and sensors can replace the simulated sources.</p>
+
+  <h2>1. What the demo can do <small>screenshots from the running twin</small></h2>
+  <div class="cards">
+    <figure class="card"><img src="sim_live_twin.png" alt=""><figcaption><b>Live 3D twin in a browser.</b> Isaac Sim renders the store with RTX; the dashboard shows the video and sends commands back.</figcaption></figure>
+    <figure class="card"><img src="sim_store_day.png" alt=""><figcaption><b>Live and static heatmaps.</b> Footfall heat on the floor plus a live glow and fading trail under each shopper.</figcaption></figure>
+    <figure class="card"><img src="sim_people_detection.png" alt=""><figcaption><b>People detection.</b> 2D person boxes over the CCTV video, with range, fixture occlusion and hidden-behind-people handling.</figcaption></figure>
+    <figure class="card"><img src="sim_empty_shelf.png" alt=""><figcaption><b>Empty-shelf detection.</b> Marks empty shelf space: &ldquo;about N items would fit&rdquo;, measured from real product geometry.</figcaption></figure>
+  </div>
+
+  <div class="foot">NVIDIA, the NVIDIA logo, Isaac Sim, Omniverse and RTX are trademarks of NVIDIA Corporation. OpenUSD is a trademark of its respective owners. Page 1 of 2.</div>
+  </section>
+
+<!-- ============================== PAGE 2 ============================== -->
+<section class="page">
+  <div class="runhead"><span>Supermarket Digital Twin <em>Technology Overview</em></span><span><img src="pranatree_logo.png" alt="PranaTree"><img class="nv" src="nvidia_logo.png" alt="NVIDIA"></span></div>
+  <h2 style="margin-top:0">2. Technology stack <small>the libraries and tools this demo is built with</small></h2>
+  <div class="lg"><h3>NVIDIA technologies</h3><div class="lgrid"><div class="lt"><img src="logos/nvidia.svg" alt=""><b>Isaac Sim</b><i>5.0</i></div><div class="lt"><img src="logos/nvidia.svg" alt=""><b>Omniverse Kit</b><i>107</i></div><div class="lt"><img src="logos/nvidia.svg" alt=""><b>RTX renderer</b></div><div class="lt"><img src="logos/nvidia.svg" alt=""><b>DLSS</b></div><div class="lt"><img src="logos/nvidia.svg" alt=""><b>Omniverse WebRTC livestream</b></div><div class="lt"><img src="logos/nvidia.svg" alt=""><b>NGC container registry</b></div></div></div>
+  <div class="lg"><h3>Scene format</h3><div class="lgrid"><div class="lt"><span class="wm">OpenUSD</span><b>OpenUSD</b></div></div></div>
+  <div class="lg"><h3>Simulation and tools</h3><div class="lgrid"><div class="lt"><img src="logos/python.svg" alt=""><b>Python</b></div><div class="lt"><img src="logos/numpy.svg" alt=""><b>NumPy</b></div><div class="lt"><img src="logos/blender.svg" alt=""><b>Blender</b></div></div></div>
+  <div class="lg"><h3>Web dashboard</h3><div class="lgrid"><div class="lt"><img src="logos/react.svg" alt=""><b>React</b><i>18</i></div><div class="lt"><img src="logos/typescript.svg" alt=""><b>TypeScript</b></div><div class="lt"><img src="logos/vite.svg" alt=""><b>Vite</b></div><div class="lt"><img src="logos/nodedotjs.svg" alt=""><b>Node.js</b></div></div></div>
+  <div class="lg"><h3>Cloud and deployment</h3><div class="lgrid"><div class="lt"><img src="logos/docker.svg" alt=""><b>Docker</b></div><div class="lt"><img src="logos/caddy.svg" alt=""><b>Caddy</b></div><div class="lt"><img src="logos/terraform.svg" alt=""><b>Terraform</b></div><div class="lt"><img src="logos/amazonaws.svg" alt=""><b>AWS</b></div></div></div>
+
+  <h2>3. Next on the NVIDIA stack: technologies we propose to add <small>proposed, not scheduled</small></h2>
+  <table>
+    <tr><th style="width:30%">NVIDIA technology</th><th>Planned use in this twin</th></tr>
+    <tr><td><b>Omniverse Replicator</b></td><td>Labelled frames from the CCTV cameras (people, shelf gaps) with exact ground truth.</td></tr>
+    <tr><td><b>DeepStream + PeopleNet</b></td><td>Real person detector and tracker in place of the simulated one; output enters the existing mapping chain.</td></tr>
+    <tr><td><b>NVIDIA TAO + TensorRT</b></td><td>Fine-tune PeopleNet on synthetic frames of this store; train a shelf-gap detector.</td></tr>
+    <tr><td><b>Metropolis VSS blueprint</b></td><td>Natural-language questions over camera streams; VLM-verified alerts.</td></tr>
+    <tr><td><b>NIM (LLM / VLM)</b></td><td>Dashboard assistant ("which aisle is understocked?"); VLM for VSS.</td></tr>
+    <tr><td><b>Multi-Camera Tracking; cuOpt</b></td><td>One identity per shopper across cameras; checkout opening and staff routes from live queues.</td></tr>
+    <tr><td><b>Cosmos (Transfer, Reason)</b></td><td>Photoreal synthetic frames for training and demos; caption scenes in VSS (offline).</td></tr>
+    <tr><td><b>Omniverse streaming (NVCF, Kit App Streaming)</b></td><td>Supported multi-viewer browser streaming of a Kit app.</td></tr>
+    <tr><td><b>RTX sensors; Warp; Jetson Orin / IGX</b></td><td>Sensor-based occupancy in the scene; GPU kernels if scale grows; edge vision that sends only counts.</td></tr>
+  </table>
+  <div class="foot">All store data shown is simulated. The roadmap is proposed work, not delivered. Page 2 of 2.</div>
+</section>
+</body></html>
