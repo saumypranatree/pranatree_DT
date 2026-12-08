@@ -82,6 +82,8 @@ td { padding:.7mm 2mm; } h2 { margin:2.8mm 0 1.4mm; }
 .lt img { height:11mm; max-width:80%; display:block; margin:0 auto 2mm; }
 .lt .wm { display:block; height:11mm; line-height:11mm; font-weight:800; font-size:13pt; color:#1b3a6b; margin-bottom:2mm; letter-spacing:.01em; }
 .lt b { display:block; font-size:7.6pt; } .lt i { display:block; font-style:normal; color:var(--mut); font-size:6.4pt; }
+.lt img.wide { height:11mm; max-width:100%; width:100%; object-fit:cover; border-radius:.6mm; }
+.lt img[src$=".png"]:not(.wide) { image-rendering:auto; }
 </style></head><body>
 
 <!-- ============================== PAGE 1 ============================== -->
@@ -109,11 +111,11 @@ td { padding:.7mm 2mm; } h2 { margin:2.8mm 0 1.4mm; }
 <section class="page">
   <div class="runhead"><span>Supermarket Digital Twin <em>Technology Overview</em></span><span><img src="pranatree_logo.png" alt="PranaTree"><img class="nv" src="nvidia_logo.png" alt="NVIDIA"></span></div>
   <h2 style="margin-top:0">2. Technology stack <small>the libraries and tools this demo is built with</small></h2>
-  <div class="lg"><h3>NVIDIA technologies</h3><div class="lgrid"><div class="lt"><img src="logos/nvidia.svg" alt=""><b>Isaac Sim</b><i>5.0</i></div><div class="lt"><img src="logos/nvidia.svg" alt=""><b>Omniverse Kit</b><i>107</i></div><div class="lt"><img src="logos/nvidia.svg" alt=""><b>RTX renderer</b></div><div class="lt"><img src="logos/nvidia.svg" alt=""><b>DLSS</b></div><div class="lt"><img src="logos/nvidia.svg" alt=""><b>Omniverse WebRTC livestream</b></div><div class="lt"><img src="logos/nvidia.svg" alt=""><b>NGC container registry</b></div></div></div>
-  <div class="lg"><h3>Scene format</h3><div class="lgrid"><div class="lt"><span class="wm">OpenUSD</span><b>OpenUSD</b></div></div></div>
+  <div class="lg"><h3>NVIDIA technologies</h3><div class="lgrid"><div class="lt"><img src="logos/isaacsim.png" alt=""><b>Isaac Sim</b><i>5.0</i></div><div class="lt"><img src="logos/omniverse.png" alt=""><b>Omniverse Kit</b><i>107</i></div><div class="lt"><img src="logos/nvidia.svg" alt=""><b>RTX renderer</b></div><div class="lt"><img class="wide" src="logos/dlss.png" alt=""><b>DLSS</b></div><div class="lt"><img src="logos/webrtc.svg" alt=""><b>Omniverse WebRTC livestream</b></div><div class="lt"><img class="wide" src="logos/ngc.png" alt=""><b>NGC container registry</b></div></div></div>
+  <div class="lg"><h3>Scene format</h3><div class="lgrid"><div class="lt"><img src="logos/openusd.png" alt=""><b>OpenUSD</b></div></div></div>
   <div class="lg"><h3>Simulation and tools</h3><div class="lgrid"><div class="lt"><img src="logos/python.svg" alt=""><b>Python</b></div><div class="lt"><img src="logos/numpy.svg" alt=""><b>NumPy</b></div><div class="lt"><img src="logos/blender.svg" alt=""><b>Blender</b></div></div></div>
   <div class="lg"><h3>Web dashboard</h3><div class="lgrid"><div class="lt"><img src="logos/react.svg" alt=""><b>React</b><i>18</i></div><div class="lt"><img src="logos/typescript.svg" alt=""><b>TypeScript</b></div><div class="lt"><img src="logos/vite.svg" alt=""><b>Vite</b></div><div class="lt"><img src="logos/nodedotjs.svg" alt=""><b>Node.js</b></div></div></div>
-  <div class="lg"><h3>Cloud and deployment</h3><div class="lgrid"><div class="lt"><img src="logos/docker.svg" alt=""><b>Docker</b></div><div class="lt"><img src="logos/caddy.svg" alt=""><b>Caddy</b></div><div class="lt"><img src="logos/terraform.svg" alt=""><b>Terraform</b></div><div class="lt"><img src="logos/amazonaws.svg" alt=""><b>AWS</b></div></div></div>
+  <div class="lg"><h3>Cloud and deployment</h3><div class="lgrid"><div class="lt"><img src="logos/docker.svg" alt=""><b>Docker</b></div><div class="lt"><img src="logos/caddy.svg" alt=""><b>Caddy</b></div><div class="lt"><img src="logos/terraform.svg" alt=""><b>Terraform</b></div></div></div>
 
   <h2>3. Next on the NVIDIA stack: technologies we propose to add <small>proposed, not scheduled</small></h2>
   <table>
