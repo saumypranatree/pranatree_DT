@@ -8,8 +8,29 @@ views (Cam 1 / 2 / 3), an IoT Sensors page and a "How it works" page.
 > **All values are simulated placeholders** until real sensors are connected
 > (see `docs/research/IOT_SENSORS.md` and `docs/SENSOR_INGESTION.md`).
 
+**To install and run it, follow `INSTALL.md` (every step, with a check after each).**
+
 New to the code? Read **`docs/GUIDE.md`**. It explains the whole system in plain language: modules, data flow,
 settings and FAQ.
+
+---
+
+## What it does
+
+<table>
+<tr>
+<td width="50%"><img src="docs/sim_live_twin.png" alt="Live 3D twin"><br><b>Live 3D twin in a browser.</b> Isaac Sim renders the store with RTX; the dashboard shows the video and sends commands back.</td>
+<td width="50%"><img src="docs/sim_store_day.png" alt="Heatmaps"><br><b>Live and static heatmaps.</b> Footfall heat on the floor plus a live glow and fading trail under each shopper. A simulated store day (6 AM to 11 PM in 3 minutes) sets the crowd and the heat.</td>
+</tr>
+<tr>
+<td><img src="docs/sim_people_detection.png" alt="People detection"><br><b>People detection (simulated).</b> 2D person boxes over the virtual CCTV views, with range, fixture occlusion and hidden-behind-people handling.</td>
+<td><img src="docs/sim_empty_shelf.png" alt="Empty-shelf detection"><br><b>Empty-shelf detection (simulated).</b> Marks empty shelf space: "about N items would fit", measured from the store model's product geometry.</td>
+</tr>
+</table>
+
+Also: nine virtual CCTV cameras, shelf and fridge info panels, store climate and cold-chain incidents, checkouts and queues,
+lighting power with a dimmer, aisle ranking, zones and alerts. Detections, shoppers, air readings and stock are
+**simulated**; the processing chain is built so real camera feeds and sensors can replace the simulated sources.
 
 ---
 
@@ -130,6 +151,10 @@ docs/LOOK_DEV.md               lighting / look settings and render profiles
 docs/SENSOR_INGESTION.md       how real sensors would feed the twin
 docs/research/IOT_SENSORS.md   researched sensor / computer-vision options (with sources)
 docs/deploy/AWS_DEPLOYMENT.md  cloud deployment design + runbook (ap-south-1, GPU on demand)
+docs/Digital_Twin_Technology_Overview_2page.pdf   2-page technology overview (HTML source next to it)
+docs/presentation/             customer deck, sourced research findings and their validation reports
+digital_twin_video/            narrated demo film pipeline (git-ignored; see the demo-film-production skill)
+.claude/agents/                Claude Code agents: research, creative lead, validator, GitHub expert, GitHub push, README writer
 ```
 
 ## 7. Settings
@@ -153,3 +178,23 @@ changes (heatmap, shoppers, lights, look) live in the session layer and disappea
 `docs/deploy/AWS_DEPLOYMENT.md` describes how to run the twin on an AWS GPU instance (g6e.2xlarge, ap-south-1).
 The dashboard is served over HTTPS with a password. The account owner runs it with Terraform +
 `deploy/aws/scripts/twin-ctl.sh`.
+
+## 10. Demo materials
+
+| What | Where |
+|---|---|
+| Technology overview (2 pages, PDF) | `docs/Digital_Twin_Technology_Overview_2page.pdf` |
+| Customer deck (PowerPoint, 11 MB) | `docs/presentation/PranaTree_Supermarket_Digital_Twin.pptx`: not stored in git, ask the team for the file |
+| Research behind the deck | `docs/presentation/research_findings.md` (public sources) and `validation_report.md` (what held up) |
+| Demo film | built by `digital_twin_video/` (not in git); rebuild notes in the `demo-film-production` skill |
+
+Every number in the customer deck comes from `docs/presentation/validated_findings.md`. Public figures are labelled
+(vendor-reported, survey, simulation); nothing in the deck is a PranaTree customer result. Store data in all demos is
+simulated.
+
+## 11. Contributing
+
+- Keep Kit-specific code thin and the logic in pure modules with tests (`tests/`).
+- The "Hard rules" in `CLAUDE.md` list what crashes Isaac Sim 5.0 (`sc.Widget`, `sc.Points`, `sc.PolygonMesh`); read them before touching overlays.
+- Nothing is verified in Isaac Sim until someone has looked at the viewport: attach a screenshot or log to a change.
+- The dashboard and the Kit side share one contract: change `docs/DASHBOARD_CONTRACT.md` and `dashboard/src/twin/types.ts` together.

@@ -22,8 +22,9 @@ Assets/
 # start_all.sh / stop_all.sh logs
 logs/
 
-# Claude Code agent worktrees
-.claude/
+# Claude Code: local settings and worktrees stay out; the shared agent definitions are tracked
+.claude/*
+!.claude/agents/
 
 # Per-user state written by the running extension
 data/store_lights.json
@@ -36,3 +37,9 @@ data/live_heat_long.npz.tmp
 digital_twin_video/
 lowpoly/
 test_DT_CV.mp4
+
+# Not pushed (decided 2026-12-17): pitch/intro PDFs and the customer deck PPTX - code and docs only in git,
+# the deliverable files stay on disk.
+*.pdf
+*.pptx
+docs/presentation/*.pptx
