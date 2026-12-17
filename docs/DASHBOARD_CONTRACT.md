@@ -21,7 +21,7 @@ Envelope both ways: `{ "event_type": <string>, "payload": <object> }`.
 | `dtSelection` | Kit -> web | `TwinSelection` | selection in the twin changed |
 | `dtCommand` | web -> Kit | `TwinCommand` | user action in the dashboard |
 
-Commands: `focus` (glide camera to the object, select it), `select`, `camera` (Camera 1 / 2 / 3), `save_camera`, `store_lights`, `outdoor_lights`,
+Commands: `focus` (glide camera to the object, select it), `select`, `camera` (Camera 1 / 2 / 3), `save_camera`, `profile` (`{name:"fast"|"showcase"}`, render profile at runtime, film capture), `store_lights`, `outdoor_lights`,
 `reset_cameras`, `cctv_view` / `cctv_cones` / `cctv_bodies` (below),
 `layer` (heatmap = static floor heat / trail = live glow + trail, shown in the dashboard as "Live heatmap" and only while customers (Shoppers) are on / customers / aisles / roof on/off; roof = the store's glass ceiling), `glow`, `light` (sun on/off, intensity, elevation, azimuth, renderer shadows on/off - partial updates;
 state field `lighting`), `incident` (simulated demo incident: `fridge_failure` / `door_open` with an optional fridge or

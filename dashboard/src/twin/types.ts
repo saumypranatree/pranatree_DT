@@ -255,6 +255,7 @@ export type TwinCommand =
   | { cmd: 'focus'; path: string }                 // glide camera to the object and select it
   | { cmd: 'select'; path: string | null }         // select (pins its info panel) / clear selection
   | { cmd: 'camera'; name: CameraName }
+  | { cmd: 'profile'; name: 'fast' | 'showcase' }  // render profile at runtime (used for film capture)
   | { cmd: 'save_camera'; name: CameraName }       // store the view on screen as this camera (confirm in the UI)
   | { cmd: 'store_lights'; level_pct: number }       // dimmer 0..100, clamped - indoor lamps + light grid
   | { cmd: 'outdoor_lights'; on: boolean }           // outdoor lamps on / off

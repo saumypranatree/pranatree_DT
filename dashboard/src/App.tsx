@@ -57,6 +57,7 @@ export default function App() {
   const envHistory = useEnvHistory(state);
   const powerHistory = usePowerHistory(state);
   const focus = useCallback((path: string) => send({ cmd: 'focus', path }), [send]);
+  useEffect(() => { (window as unknown as { __dtSend?: typeof send }).__dtSend = send; }, [send]);   // film recorder hook
   // alert "Show": fly to the fixture, or open the Environment page for a store-wide reading
   const showAlert = useCallback((a: TwinAlert) => (a.path ? focus(a.path) : navigate('environment')), [focus, navigate]);
   const [muted, setMuted] = useState(readMuted);

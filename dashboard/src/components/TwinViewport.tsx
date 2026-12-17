@@ -142,7 +142,8 @@ function GapOverlay({ boxes, videoRef, frameRef }: { boxes: TwinGapBox[]; videoR
   );
 }
 
-const PEOPLE_STALE_MS = 700;     // no message for this long (camera moved, twin busy / gone): the boxes are not shown any more
+const PEOPLE_DELAY_MS = 450;     // how long the video lags behind the detections (tune: boxes ahead of people = raise, behind = lower)
+const PEOPLE_STALE_MS = 700;    // no message for this long (camera moved, twin busy / gone): the boxes are not shown any more
 
 /** Person boxes of the CCTV camera the stream shows (people detection), like a detector's output: the COMPLETE current list arrives
  *  ~10 x per second, so a person that is not in it is not drawn; the boxes glide to their new place between two messages. */
@@ -153,7 +154,22 @@ function PeopleOverlay({ subscribe, videoRef, frameRef }: {
 }) {
   const [msg, setMsg] = useState<DetectionsMsg | null>(null);
   const rect = useVideoRect(videoRef, frameRef);
-  useEffect(() => subscribe(setMsg), [subscribe]);
+  // The video frame reaches the browser later than the data message (render at ~9 FPS + encode + stream), so a box drawn at once leads
+  // the walking person: every message is shown PEOPLE_DELAY_MS after it arrives; null (camera moved) clears at once.
+  useEffect(() => {
+    const timers = new Set<number>();
+    const unsub = subscribe((m) => {
+      if (m === null) {
+        timers.forEach((id) => window.clearTimeout(id));
+        timers.clear();
+        setMsg(null);
+        return;
+      }
+      const id = window.setTimeout(() => { timers.delete(id); setMsg(m); }, PEOPLE_DELAY_MS);
+      timers.add(id);
+    });
+    return () => { unsub(); timers.forEach((id) => window.clearTimeout(id)); };
+  }, [subscribe]);
   useEffect(() => {
     if (!msg) return;
     const t = window.setTimeout(() => setMsg(null), PEOPLE_STALE_MS);

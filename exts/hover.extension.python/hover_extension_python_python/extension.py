@@ -125,6 +125,7 @@ class Extension(omni.ext.IExt):
         self._saved_bg_color = None  # /rtx/background/source/color before we set it black
         # Renderer shadows at start (setting shadows_enabled; the dashboard can switch them later)
         self._saved_shadows = None
+        self._saved_outline = None
         if not _flag(_setting(ext_id, "shadows_enabled", True)):
             settings = carb.settings.get_settings()
             self._saved_shadows = settings.get(SHADOWS_SETTING)
@@ -224,6 +225,9 @@ class Extension(omni.ext.IExt):
             carb.settings.get_settings().set(BACKGROUND_COLOR_SETTING, self._saved_bg_color)
             self._saved_bg_color = None
         twin_bridge.stop()
+        if self._saved_outline is not None:
+            carb.settings.get_settings().set("/app/viewport/outline/enabled", self._saved_outline)
+            self._saved_outline = None
         if self._saved_shadows is not None:     # after the bridge, which restores its own value first
             carb.settings.get_settings().set(SHADOWS_SETTING, self._saved_shadows)
             self._saved_shadows = None
@@ -303,6 +307,10 @@ class Extension(omni.ext.IExt):
                 # covered the shelf block with dark grey squares. Also hide the axis gizmo.
                 settings.set(f"{vp_key}/guide/grid/visible", False)
                 settings.set(f"{vp_key}/guide/axis/visible", False)
+                # Kit's orange selection outline (drawn round whatever is selected, e.g. after a dashboard focus / select)
+                if self._saved_outline is None:
+                    self._saved_outline = settings.get("/app/viewport/outline/enabled")
+                settings.set("/app/viewport/outline/enabled", False)
         except Exception as exc:
             carb.log_warn(f"[{EXTENSION_TITLE}] stream layout: viewport toolbar / HUD: {exc}")
         dt_heatmap.set_stream_layout(True, show_window=self._stream_insights)   # floating top-right, or hidden

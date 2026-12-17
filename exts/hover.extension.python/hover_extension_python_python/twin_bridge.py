@@ -236,6 +236,10 @@ def validate_command(cmd):
         if cmd.get("name") not in CAMERA_NAMES:
             raise ValueError(f"camera: unknown camera {cmd.get('name')!r}")
         return {"cmd": "camera", "name": cmd["name"]}
+    if name == "profile":
+        if cmd.get("name") not in ("fast", "showcase"):
+            raise ValueError(f"profile: unknown render profile {cmd.get('name')!r}")
+        return {"cmd": "profile", "name": cmd["name"]}
     if name == "save_camera":
         if cmd.get("name") not in CAMERA_NAMES:
             raise ValueError(f"save_camera: unknown camera {cmd.get('name')!r}")
@@ -753,6 +757,12 @@ class TwinBridge:
                 cctv.set_cones(cmd["on"])
             else:
                 cctv.set_bodies(cmd["on"])
+            self._send_now = True
+            return
+        if name == "profile":      # render profile at runtime (film capture: showcase lighting)
+            from . import perf_monitor
+
+            perf_monitor.apply_profile(cmd["name"])
             self._send_now = True
             return
         if name == "incident":
